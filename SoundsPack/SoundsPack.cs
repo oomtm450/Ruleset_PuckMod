@@ -32,6 +32,16 @@ namespace oomtm450PuckMod_SoundsPack {
         private static readonly ReadOnlyCollection<string> DATA_NAMES_TO_IGNORE = new ReadOnlyCollection<string>(new List<string> {
             "eventName",
         });
+
+        private static readonly ReadOnlyCollection<string> SUPPORTED_GAME_VERSIONS = new ReadOnlyCollection<string>(new List<string> {
+            "897",
+            "1117",
+            "1149",
+            "1153",
+            "1213",
+            "1231",
+            Codebase.Constants.CURRENT_APPLICATION_VERSION,
+        });
         #endregion
 
         #region Fields and Properties
@@ -152,8 +162,8 @@ namespace oomtm450PuckMod_SoundsPack {
 
                 Logging.Log($"Enabling...", ServerConfig, true);
 
-                if (Application.version != Codebase.Constants.CURRENT_APPLICATION_VERSION && Application.version != "897")
-                    Logging.LogWarning($"Server game version is {Application.version} and not {Codebase.Constants.CURRENT_APPLICATION_VERSION} or 897 !", ServerConfig);
+                if (!SUPPORTED_GAME_VERSIONS.Contains(Application.version))
+                    Logging.LogWarning($"Server game version is {Application.version} and is not explicitly supported !", ServerConfig);
 
                 _harmony = new Harmony(ModName);
                 _harmony.PatchAll();
