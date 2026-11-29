@@ -152,13 +152,9 @@ namespace oomtm450PuckMod_SoundsPack {
                 if (_harmonyPatched)
                     return true;
 
-                Logging.Log($"Reading sound pack name...", ServerConfig, true);
-
                 ModName = Assembly.GetExecutingAssembly().GetName().Name;
                 ServerConfig.ModName = ModName;
                 ClientConfig.ModName = ModName;
-
-                Logging.Log($"Sound pack name is \"{ModName}\".", ServerConfig, true);
 
                 Logging.Log($"Enabling...", ServerConfig, true);
 
