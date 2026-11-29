@@ -473,7 +473,8 @@ namespace oomtm450PuckMod_Ruleset {
                 if (_penalties.Value.First().Timer.MillisecondsLeft > GetPenaltyTypeTime(penaltyType))
                     return false;
 
-                RemoveOnePenalty(_playerToUnpenalize.Team, true);
+                if (!RemoveOnePenalty(_playerToUnpenalize.Team, true))
+                    return false;
             }
 
             Player penalizedGoalie = null;
