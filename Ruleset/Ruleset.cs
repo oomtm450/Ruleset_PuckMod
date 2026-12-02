@@ -2520,7 +2520,9 @@ namespace oomtm450PuckMod_Ruleset {
 
                     // If own goal, add goal attribution to last player on puck on the other team.
                     Player ownGoalPlayer = PlayerManager.Instance.GetPlayerBySteamId(_lastPlayerOnPuckTipIncludedSteamId[TeamFunc.GetOtherTeam(byTeam)]);
-                    SystemChatMessages.Add($"OWN GOAL BY #{ownGoalPlayer.Number.Value} {ownGoalPlayer.Username.Value}");
+                    if (ownGoalPlayer)
+                        SystemChatMessages.Add($"OWN GOAL BY #{ownGoalPlayer.Number.Value} {ownGoalPlayer.Username.Value}");
+
                     goalPlayer = PlayerManager.Instance.GetPlayers().Where(x => x.SteamId.Value.ToString() == _lastPlayerOnPuckTipIncludedSteamId[byTeam]).FirstOrDefault();
 
                     if (goalPlayer != null)
