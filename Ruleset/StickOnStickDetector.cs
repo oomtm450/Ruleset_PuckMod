@@ -97,6 +97,7 @@ namespace oomtm450PuckMod_Ruleset {
             _samples.Clear();
             _pairCooldown.Clear();
             _contacts.Clear();
+            _recentlyStuck.Clear();
         }
 
         // TODO : Replace with the real blade tip point if you have it. The Rigidbody position is only a placeholder.

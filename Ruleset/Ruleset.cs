@@ -1237,14 +1237,20 @@ namespace oomtm450PuckMod_Ruleset {
                     if (!ServerFunc.IsDedicatedServer() || Paused || GameManager.Instance.Phase != GamePhase.Play || !Logic)
                         return;
 
-                    if (collision.gameObject.layer != LayerMask.NameToLayer("Player"))
+                    int layer = collision.gameObject.layer;
+                    bool isStickContact = layer == LayerMask.NameToLayer("Stick");
+                    if (!isStickContact && layer != LayerMask.NameToLayer("Player"))
                         return;
 
                     Stick stick = SystemFunc.GetStick(gameObject);
                     if (!stick || !stick.Player || !stick.Player.IsCharacterSpawned)
                         return;
 
-                    StickOnStickDetector.RegisterContact(stick, collision);
+                    // Stick on stick : keep the contact session alive so a stuck/hooked stick is not seen as a swing.
+                    if (isStickContact) {
+                        StickOnStickDetector.RegisterContact(stick, collision);
+                        return;
+                    }
 
                     PlayerBody victim = SystemFunc.GetPlayerBody(collision.gameObject);
 
