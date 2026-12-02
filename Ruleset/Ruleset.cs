@@ -407,6 +407,11 @@ namespace oomtm450PuckMod_Ruleset {
         private static bool _serverHasResponded = false;
 
         /// <summary>
+        /// LockList of string, client-side list of the SteamId of the players that have a penalty (pending or being served), as sent by the server.
+        /// </summary>
+        private static readonly LockList<string> _clientPenalizedPlayersSteamId = new LockList<string>();
+
+        /// <summary>
         /// Bool, true if the client asked to be warned because of versionning problems.
         /// </summary>
         private static bool _askForModOutOfDateWarning = false;
@@ -2736,7 +2741,7 @@ namespace oomtm450PuckMod_Ruleset {
                     if (ServerFunc.IsDedicatedServer())
                         return true;
 
-                    if (PenLabelUI.PenaltyTimers.Select(x => x.SteamId).Contains(PlayerManager.Instance.GetLocalPlayer().SteamId.Value.ToString()))
+                    if (IsLocalPlayerPenalized())
                         return false;
                 }
                 catch (Exception ex) {
@@ -2759,7 +2764,7 @@ namespace oomtm450PuckMod_Ruleset {
                     if (ServerFunc.IsDedicatedServer())
                         return true;
 
-                    if (PenLabelUI.PenaltyTimers.Select(x => x.SteamId).Contains(PlayerManager.Instance.GetLocalPlayer().SteamId.Value.ToString()))
+                    if (IsLocalPlayerPenalized())
                         return false;
                 }
                 catch (Exception ex) {
@@ -2782,7 +2787,7 @@ namespace oomtm450PuckMod_Ruleset {
                     if (ServerFunc.IsDedicatedServer())
                         return true;
 
-                    if (PenLabelUI.PenaltyTimers.Select(x => x.SteamId).Contains(PlayerManager.Instance.GetLocalPlayer().SteamId.Value.ToString()))
+                    if (IsLocalPlayerPenalized())
                         return false;
                 }
                 catch (Exception ex) {
@@ -2978,6 +2983,21 @@ namespace oomtm450PuckMod_Ruleset {
                 PenaltyModule.GivePenalty(PenaltyType.Hooking, sbr.Attacker, sbr.Victim.SteamId.Value.ToString());
             else if (sbr.IsHighStick)
                 PenaltyModule.GivePenalty(PenaltyType.HighStick, sbr.Attacker, sbr.Victim.SteamId.Value.ToString());
+        }
+
+        /// <summary>
+        /// Function that returns true if the local player has a penalty (pending or being served). Client-side only.
+        /// </summary>
+        /// <returns>Bool, true if the local player is penalized.</returns>
+        private static bool IsLocalPlayerPenalized() {
+            if (PlayerManager.Instance == null)
+                return false;
+
+            Player localPlayer = PlayerManager.Instance.GetLocalPlayer();
+            if (!localPlayer)
+                return false;
+
+            return _clientPenalizedPlayersSteamId.Contains(localPlayer.SteamId.Value.ToString());
         }
 
         /// <summary>
@@ -3607,6 +3627,7 @@ namespace oomtm450PuckMod_Ruleset {
 
                 _serverHasResponded = false;
                 _askServerForStartupDataCount = 0;
+                _clientPenalizedPlayersSteamId.Clear();
 
                 if (_refSignalsBlueTeam == null && _refSignalsRedTeam == null)
                     return;
@@ -4046,9 +4067,28 @@ namespace oomtm450PuckMod_Ruleset {
                         StopRedRefSignals(dataStr);
                         break;
 
+                    case Codebase.Constants.PENALIZED_PLAYER_PENDING_DATANAME: // CLIENT-SIDE : A player has received a penalty.
+                        if (!string.IsNullOrEmpty(dataStr) && !_clientPenalizedPlayersSteamId.Contains(dataStr))
+                            _clientPenalizedPlayersSteamId.Add(dataStr);
+                        break;
+
+                    case Codebase.Constants.PENALIZED_PLAYERS_DATANAME: // CLIENT-SIDE : Full list of the penalized players.
+                        _clientPenalizedPlayersSteamId.Clear();
+                        foreach (string penalizedPlayerSteamId in dataStr.Split(';')) {
+                            if (!string.IsNullOrEmpty(penalizedPlayerSteamId) && !_clientPenalizedPlayersSteamId.Contains(penalizedPlayerSteamId))
+                                _clientPenalizedPlayersSteamId.Add(penalizedPlayerSteamId);
+                        }
+                        break;
+
+                    case Codebase.Constants.UNPENALIZED_PLAYER_DATANAME: // CLIENT-SIDE : A player has no more penalties.
+                        _clientPenalizedPlayersSteamId.Remove(dataStr);
+                        break;
+
                     case Codebase.Constants.REMOVED_ALL_PENALTIES_DATANAME: // CLIENT-SIDE : Remove all penalty timers.
                         if (dataStr != "1")
                             break;
+
+                        _clientPenalizedPlayersSteamId.Clear();
 
                         foreach (var penaltyTimer in PenLabelUI.PenaltyTimers)
                             penaltyTimer.Timer.Reset();
