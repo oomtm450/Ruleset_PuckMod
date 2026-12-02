@@ -2144,9 +2144,9 @@ namespace oomtm450PuckMod_Ruleset {
                             Logging.LogDebug($"(lastTouchTime.LastTouchTime - lastTouchOtherTeamTime.LastTouchTime).TotalMilliseconds : {(lastTouchTime.LastTouchTime - lastTouchOtherTeamTime.LastTouchTime).TotalMilliseconds}", ServerConfig, true); // TODO
                             Logging.LogDebug($"ServerConfig.Penalty.DelayOfGameMillisecondsThreshold : {ServerConfig.Penalty.DelayOfGameMillisecondsThreshold}", ServerConfig, true); // TODO
                             Logging.LogDebug("otherTeamTouchedTooClose : " + otherTeamTouchedTooClose, ServerConfig, true); // TODO
-                            Logging.LogDebug("ServerConfig.Penalty.DelayOfGameFaceoffProtectionMilliseconds > (DateTime.UtcNow - Faceoffs.Last().DateTime).TotalMilliseconds - ((FaceoffDuration + 1) * 1000) : " + (ServerConfig.Penalty.DelayOfGameFaceoffProtectionMilliseconds > (DateTime.UtcNow - Faceoffs.Last().DateTime).TotalMilliseconds - ((FaceoffDuration + 1) * 1000)), ServerConfig, true); // TODO
+                            Logging.LogDebug("ServerConfig.Penalty.DelayOfGameFaceoffProtectionMilliseconds > (DateTime.UtcNow - Faceoffs.Last().DateTime).TotalMilliseconds - ((FaceoffDuration + 1) * 1000) : " + (ServerConfig.Penalty.DelayOfGameFaceoffProtectionMilliseconds > GetMillisecondsSinceLastFaceoff() - ((FaceoffDuration + 1) * 1000)), ServerConfig, true); // TODO
                             Logging.LogDebug("ServerConfig.Penalty.DelayOfGameFaceoffProtectionMilliseconds : " + ServerConfig.Penalty.DelayOfGameFaceoffProtectionMilliseconds, ServerConfig, true); // TODO
-                            Logging.LogDebug("(DateTime.UtcNow - Faceoffs.Last().DateTime).TotalMilliseconds : " + (DateTime.UtcNow - Faceoffs.Last().DateTime).TotalMilliseconds, ServerConfig, true); // TODO
+                            Logging.LogDebug("(DateTime.UtcNow - Faceoffs.Last().DateTime).TotalMilliseconds : " + GetMillisecondsSinceLastFaceoff(), ServerConfig, true); // TODO
                             //Logging.LogDebug("(FaceoffDuration + 1) * 1000 : " + ((FaceoffDuration + 1) * 1000), ServerConfig, true);
 
                             playerTouched = (playerTouched || playerWasLastInPossession);
@@ -2156,7 +2156,7 @@ namespace oomtm450PuckMod_Ruleset {
                                 (_lastPlayerOnPuckTeam == PlayerTeam.Blue && _puckLastStateBeforeCall[Rule.DelayOfGame].Zone != Codebase.Zone.BlueTeam_BehindGoalLine && _puckLastStateBeforeCall[Rule.DelayOfGame].Zone != Codebase.Zone.BlueTeam_Zone) || (_lastPlayerOnPuckTeam == PlayerTeam.Red && _puckLastStateBeforeCall[Rule.DelayOfGame].Zone != Codebase.Zone.RedTeam_BehindGoalLine && _puckLastStateBeforeCall[Rule.DelayOfGame].Zone != Codebase.Zone.RedTeam_Zone)) {
                                 CallDelayOfGameStoppage(_lastPlayerOnPuckTeam);
                             }
-                            else if (ServerConfig.Penalty.DelayOfGameFaceoffProtectionMilliseconds > (DateTime.UtcNow - Faceoffs.Last().DateTime).TotalMilliseconds - ((FaceoffDuration + 1) * 1000)) {
+                            else if (ServerConfig.Penalty.DelayOfGameFaceoffProtectionMilliseconds > GetMillisecondsSinceLastFaceoff() - ((FaceoffDuration + 1) * 1000)) {
                                 CallDelayOfGameStoppage(_lastPlayerOnPuckTeam, true);
                             }
                             else {
@@ -2978,6 +2978,18 @@ namespace oomtm450PuckMod_Ruleset {
                 PenaltyModule.GivePenalty(PenaltyType.Hooking, sbr.Attacker, sbr.Victim.SteamId.Value.ToString());
             else if (sbr.IsHighStick)
                 PenaltyModule.GivePenalty(PenaltyType.HighStick, sbr.Attacker, sbr.Victim.SteamId.Value.ToString());
+        }
+
+        /// <summary>
+        /// Function that returns the number of milliseconds since the last faceoff started.
+        /// </summary>
+        /// <returns>Double, milliseconds since the last faceoff or double.MaxValue if there has been no faceoff yet.</returns>
+        internal static double GetMillisecondsSinceLastFaceoff() {
+            FaceoffState lastFaceoff = Faceoffs.LastOrDefault();
+            if (lastFaceoff == null)
+                return double.MaxValue;
+
+            return (DateTime.UtcNow - lastFaceoff.DateTime).TotalMilliseconds;
         }
 
         private static void ResetGame(bool resetRefSteamIds = false) {
@@ -4661,7 +4673,7 @@ namespace oomtm450PuckMod_Ruleset {
                         if (!HasRefPowers(faceoffViolationReferee))
                             break;
 
-                        if (!IsAdmin(faceoffViolationReferee.SteamId.Value.ToString()) && (DateTime.UtcNow - Faceoffs.Last().DateTime).TotalMilliseconds > 4000 + ((FaceoffDuration + 1) * 1000)) // TODO : Config.
+                        if (!IsAdmin(faceoffViolationReferee.SteamId.Value.ToString()) && GetMillisecondsSinceLastFaceoff() > 4000 + ((FaceoffDuration + 1) * 1000)) // TODO : Config.
                             break;
 
                         int faceoffViolationTeamInt;
