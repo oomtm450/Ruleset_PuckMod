@@ -5920,7 +5920,7 @@ namespace oomtm450PuckMod_Ruleset {
             }
 
             if (addCooldown)
-                _lastRemoveRef.Add(steamId, DateTime.UtcNow);
+                _lastRemoveRef.AddOrUpdate(steamId, DateTime.UtcNow);
 
             Ruleset.CurrentRefsSteamId.Remove(steamId);
             if (Ruleset.CurrentRefsSteamId.Count == 0)
