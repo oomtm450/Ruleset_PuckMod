@@ -3180,6 +3180,15 @@ namespace oomtm450PuckMod_Ruleset {
             }
         }
 
+        /// <summary>
+        /// Method that creates the faceoff puck validator, used for automatic and referee called faceoff violations.
+        /// </summary>
+        private static void CreatePuckValidator() {
+            GameObject puckValidatorObj = new GameObject("FaceOffPuckValidator");
+            _puckValidator = puckValidatorObj.AddComponent<FaceOffPuckValidator>();
+            UnityEngine.Object.DontDestroyOnLoad(puckValidatorObj);
+        }
+
         private static void PostDoFaceoff() {
             _doFaceoff = false;
 
@@ -4696,6 +4705,10 @@ namespace oomtm450PuckMod_Ruleset {
                         if (faceoffViolationPlayer == null || faceoffViolationPlayer.Equals(default) || !faceoffViolationPlayer)
                             break;
 
+                        // The validator is not created at startup if the automatic faceoff violations are disabled in the config.
+                        if (_puckValidator == null)
+                            CreatePuckValidator();
+
                         _puckValidator.HandlePuckViolation(faceoffViolationPlayer, faceoffViolationReferee);
                         break;
 
@@ -5357,12 +5370,8 @@ namespace oomtm450PuckMod_Ruleset {
                         UnityEngine.Object.DontDestroyOnLoad(playerUnfreezerObj);
                     }
 
-                    if (ServerConfig.Faceoff.EnableViolations) {
-                        // Create puck validator
-                        GameObject puckValidatorObj = new GameObject("FaceOffPuckValidator");
-                        _puckValidator = puckValidatorObj.AddComponent<FaceOffPuckValidator>();
-                        UnityEngine.Object.DontDestroyOnLoad(puckValidatorObj);
-                    }
+                    if (ServerConfig.Faceoff.EnableViolations)
+                        CreatePuckValidator();
                 }
                 else {
                     EventManager.AddEventListener(nameof(Event_OnSceneLoaded), Event_OnSceneLoaded);

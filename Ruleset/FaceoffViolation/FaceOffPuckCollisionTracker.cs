@@ -121,7 +121,8 @@ namespace oomtm450PuckMod_Ruleset.FaceoffViolation {
 
             Stick stick = FaceOffPuckCollisionTracker.LastStickCollision;
 
-            if (Ruleset.CurrentRefMode == RefMode.AI)
+            // Automatic call, only if enabled in the config. (the validator can exist just for the referee called violations)
+            if (Ruleset.ServerConfig.Faceoff.EnableViolations && Ruleset.CurrentRefMode == RefMode.AI)
                 HandlePuckViolation(stick.Player);
         }
 
