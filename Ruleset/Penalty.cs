@@ -441,7 +441,7 @@ namespace oomtm450PuckMod_Ruleset {
             }
 
             if ((((penalizedPlayer.Team == PlayerTeam.Blue && PenalizedPlayersCountBlueTeam >= Ruleset.ServerConfig.Penalty.MaxPenalizedPlayersPerTeam) ||
-                (penalizedPlayer.Team == PlayerTeam.Red && PenalizedPlayersCountRedTeam >= Ruleset.ServerConfig.Penalty.MaxPenalizedPlayersPerTeam)) && penaltyList.Count >= Ruleset.ServerConfig.Penalty.MaxPenaltiesCountPerPlayer) ||
+                (penalizedPlayer.Team == PlayerTeam.Red && PenalizedPlayersCountRedTeam >= Ruleset.ServerConfig.Penalty.MaxPenalizedPlayersPerTeam)) && penaltyList.Count == 0) ||
                 (teamPlayers.Count(x => !PenalizedPlayers.TryGetValue(x.SteamId.Value.ToString(), out LockList<Penalty> penalties) || penalties.Count == 0) < Ruleset.ServerConfig.Penalty.MaximumPenaltyImmunedPlayersCountPerTeam)) {
                 bool unpenalizeOnePlayer = false;
                 if (penalizedPlayer.Team == PlayerTeam.Blue) {
