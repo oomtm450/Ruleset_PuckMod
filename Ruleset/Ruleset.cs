@@ -3899,7 +3899,7 @@ namespace oomtm450PuckMod_Ruleset {
                             if (arenaOffsetY == 0)
                                 break;
 
-                            PenaltyModule.OffsetYCoordinates(ArenaOffsetX);
+                            PenaltyModule.OffsetYCoordinates(ArenaOffsetY);
                             break;
 
                         case "ArenaOffsetZ":
