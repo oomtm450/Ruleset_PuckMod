@@ -441,7 +441,7 @@ namespace oomtm450PuckMod_Ruleset {
             }
 
             if ((((penalizedPlayer.Team == PlayerTeam.Blue && PenalizedPlayersCountBlueTeam >= Ruleset.ServerConfig.Penalty.MaxPenalizedPlayersPerTeam) ||
-                (penalizedPlayer.Team == PlayerTeam.Red && PenalizedPlayersCountRedTeam >= Ruleset.ServerConfig.Penalty.MaxPenalizedPlayersPerTeam)) && penaltyList.Count >= Ruleset.ServerConfig.Penalty.MaxPenaltiesCountPerPlayer) ||
+                (penalizedPlayer.Team == PlayerTeam.Red && PenalizedPlayersCountRedTeam >= Ruleset.ServerConfig.Penalty.MaxPenalizedPlayersPerTeam)) && penaltyList.Count == 0) ||
                 (teamPlayers.Count(x => !PenalizedPlayers.TryGetValue(x.SteamId.Value.ToString(), out LockList<Penalty> penalties) || penalties.Count == 0) < Ruleset.ServerConfig.Penalty.MaximumPenaltyImmunedPlayersCountPerTeam)) {
                 bool unpenalizeOnePlayer = false;
                 if (penalizedPlayer.Team == PlayerTeam.Blue) {
@@ -473,7 +473,7 @@ namespace oomtm450PuckMod_Ruleset {
                 if (_penalties.Value.First().Timer.MillisecondsLeft > GetPenaltyTypeTime(penaltyType))
                     return false;
 
-                if (!RemoveOnePenalty(_playerToUnpenalize.Team, true))
+                if (!RemoveOnePenalty(_playerToUnpenalize.Team, true, true))
                     return false;
             }
 
@@ -759,7 +759,7 @@ namespace oomtm450PuckMod_Ruleset {
             }
         }
 
-        internal static bool RemoveOnePenalty(PlayerTeam penalizedPlayerTeam, bool removePendingPenalty = false) {
+        internal static bool RemoveOnePenalty(PlayerTeam penalizedPlayerTeam, bool removePendingPenalty = false, bool removeSinglePenaltyOnly = false) {
             if (penalizedPlayerTeam == PlayerTeam.Blue) {
                 if (removePendingPenalty) {
                     if (PenalizedPlayersCountBlueTeam == 0)
@@ -781,7 +781,19 @@ namespace oomtm450PuckMod_Ruleset {
                 }
             }
 
-            Penalty penaltyToRemove = GetAllPenalties().Where(x => x.Team == penalizedPlayerTeam).OrderBy(x => x.Timer.MillisecondsLeft).FirstOrDefault();
+            Penalty penaltyToRemove = null;
+            var penalties = GetAllPenalties().Where(x => x.Team == penalizedPlayerTeam).OrderBy(x => x.Timer.MillisecondsLeft);
+            foreach (Penalty penalty in penalties) {
+                if (!removePendingPenalty && !penalty.CurrentPenalty)
+                    continue;
+
+                if (removeSinglePenaltyOnly && penalties.Count(x => x.SteamId == penalty.SteamId) > 1)
+                    continue;
+
+                penaltyToRemove = penalty;
+                break;
+            }
+
             if (penaltyToRemove == null || penaltyToRemove.Equals(default(Penalty)))
                 return false;
 
