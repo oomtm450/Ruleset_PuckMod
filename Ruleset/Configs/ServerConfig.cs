@@ -466,7 +466,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Bool, true if hooking is enabled.
         /// </summary>
-        public bool Hooking { get; set; } = true;
+        public bool Hooking { get; set; } = false;
         /// <summary>
         /// Int, time in the box for a hooking penalty in milliseconds.
         /// </summary>
