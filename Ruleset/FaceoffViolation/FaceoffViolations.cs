@@ -26,17 +26,17 @@ namespace oomtm450PuckMod_Ruleset.FaceoffViolation {
         internal static HashSet<Player> PenalizedPlayers { get; } = new HashSet<Player>();
 
         private void Awake() {
-            EventManager.AddEventListener(nameof(Event_Everyone_OnGameStateChanged), Event_Everyone_OnGameStateChanged);
+            EventManager.Subscribe<GameStateChanged>(Event_Everyone_OnGameStateChanged);
         }
 
         private void OnDestroy() {
-            EventManager.RemoveEventListener(nameof(Event_Everyone_OnGameStateChanged), Event_Everyone_OnGameStateChanged);
+            EventManager.Unsubscribe<GameStateChanged>(Event_Everyone_OnGameStateChanged);
         }
 
-        private void Event_Everyone_OnGameStateChanged(Dictionary<string, object> message) {
+        private void Event_Everyone_OnGameStateChanged(GameStateChanged message) {
             try {
-                GameState oldGameState = (GameState)message["oldGameState"];
-                GameState newGameState = (GameState)message["newGameState"];
+                GameState oldGameState = message.OldGameState;
+                GameState newGameState = message.NewGameState;
 
                 if (oldGameState.Phase == newGameState.Phase)
                     return;
@@ -48,11 +48,8 @@ namespace oomtm450PuckMod_Ruleset.FaceoffViolation {
                     _freezeStartTime = Time.time;
 
                     if (oldGameState.Phase == GamePhase.Play || oldGameState.Phase == GamePhase.Intermission) { // Fix for tether since B312 doesn't respawn players in these cases.
-                        foreach (Player player in PlayerManager.Instance.GetSpawnedPlayers()) {
-                            Dictionary<string, object> onPlayerBodySpawnedMessage = new Dictionary<string, object> {
-                                { "playerBody", player.PlayerBody },
-                            };
-                            Ruleset.Event_Everyone_OnPlayerBodySpawned(onPlayerBodySpawnedMessage);
+                        foreach (Player player in Codebase.PlayerFunc.GetSpawnedPlayers()) {
+                            Ruleset.Event_Everyone_OnPlayerBodySpawned(new PlayerBodySpawned(player.PlayerBody));
                         }
                     }
                 }
@@ -80,7 +77,7 @@ namespace oomtm450PuckMod_Ruleset.FaceoffViolation {
             if (playerBody == null || !playerBody.Player)
                 return;
 
-            if (PenaltyModule.PenalizedPlayers.TryGetValue(playerBody.Player.SteamId.Value.ToString(), out LockList<Penalty> penalties) && penalties.Count != 0)
+            if (PenaltyModule.PenalizedPlayers.TryGetValue(playerBody.Player.SteamId, out LockList<Penalty> penalties) && penalties.Count != 0)
                 return;
 
             // Delay registration to allow Ruleset mod to position players first

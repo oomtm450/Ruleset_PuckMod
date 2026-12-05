@@ -65,7 +65,7 @@ namespace oomtm450PuckMod_Ruleset.UI {
                 if (_activeLabels.Count != 0)
                     return;
 
-                string bundlePath = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), PEN_LABEL_UI_FOLDER, PEN_LABEL_UI_ASSET_BUNDLE);
+                string bundlePath = SystemFunc.GetModContentPath(PEN_LABEL_UI_FOLDER, PEN_LABEL_UI_ASSET_BUNDLE);
 
                 if (_assetBundle == null)
                     _assetBundle = AssetBundle.LoadFromFile(bundlePath);

@@ -111,7 +111,7 @@ namespace oomtm450PuckMod_SoundsPack {
                         DateTime now = DateTime.UtcNow;
                         if (_lastDateTimeAskStartupData + TimeSpan.FromSeconds(5) < now && _askServerForStartupDataCount++ < 12) {
                             _lastDateTimeAskStartupData = now;
-                            (string, string) extraSoundsInfo = (ModName, Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), "sounds"));
+                            (string, string) extraSoundsInfo = (ModName, SystemFunc.GetModContentPath("sounds"));
                             NetworkCommunication.SendData(Codebase.Constants.SOUNDS_MOD_NAME + Constants.ASK_SERVER_FOR_STARTUP_DATA, extraSoundsInfo.ToString(), NetworkManager.ServerClientId, Codebase.Constants.SOUNDS_FROM_CLIENT_TO_SERVER, ClientConfig);
                         }
                     }
@@ -182,10 +182,10 @@ namespace oomtm450PuckMod_SoundsPack {
                 Logging.Log("Subscribing to events.", ServerConfig, true);
 
                 if (ServerFunc.IsDedicatedServer()) {
-                    EventManager.AddEventListener("Event_Everyone_OnClientConnected", Event_Everyone_OnClientConnected);
+                    EventManager.Subscribe<ClientConnectedToServer>(Event_Server_OnClientConnected);
                 }
                 else {
-                    EventManager.AddEventListener("Event_OnClientStopped", Event_OnClientStopped);
+                    EventManager.Subscribe<ClientStopped>(Event_OnClientStopped);
                 }
 
                 _harmonyPatched = true;
@@ -211,11 +211,11 @@ namespace oomtm450PuckMod_SoundsPack {
                 Logging.Log("Unsubscribing from events.", ServerConfig, true);
                 NetworkCommunication.RemoveFromNotLogList(DATA_NAMES_TO_IGNORE);
                 if (ServerFunc.IsDedicatedServer()) {
-                    EventManager.RemoveEventListener("Event_OnClientConnected", Event_Everyone_OnClientConnected);
+                    EventManager.Unsubscribe<ClientConnectedToServer>(Event_Server_OnClientConnected);
                     //NetworkManager.Singleton?.CustomMessagingManager?.UnregisterNamedMessageHandler(Codebase.Constants.SOUNDS_FROM_CLIENT_TO_SERVER);
                 }
                 else {
-                    EventManager.RemoveEventListener("Event_OnClientStopped", Event_OnClientStopped);
+                    EventManager.Unsubscribe<ClientStopped>(Event_OnClientStopped);
                     NetworkManager.Singleton?.CustomMessagingManager?.UnregisterNamedMessageHandler(ModName + Codebase.Constants.SOUNDS_FROM_SERVER_TO_CLIENT);
                 }
 
@@ -242,8 +242,8 @@ namespace oomtm450PuckMod_SoundsPack {
         /// Method called when a client has connected (joined a server) on the server-side.
         /// Used to set server-sided stuff after the game has loaded.
         /// </summary>
-        /// <param name="message">Dictionary of string and object, content of the event.</param>
-        public static void Event_Everyone_OnClientConnected(Dictionary<string, object> message) {
+        /// <param name="message">ClientConnectedToServer, content of the event.</param>
+        public static void Event_Server_OnClientConnected(ClientConnectedToServer message) {
             if (!ServerFunc.IsDedicatedServer())
                 return;
 
@@ -251,7 +251,7 @@ namespace oomtm450PuckMod_SoundsPack {
                 Server_RegisterNamedMessageHandler();
             }
             catch (Exception ex) {
-                Logging.LogError($"Error in {nameof(Event_Everyone_OnClientConnected)}.\n{ex}", ServerConfig);
+                Logging.LogError($"Error in {nameof(Event_Server_OnClientConnected)}.\n{ex}", ServerConfig);
             }
         }
 
@@ -259,8 +259,8 @@ namespace oomtm450PuckMod_SoundsPack {
         /// Method called when the client has stopped on the client-side.
         /// Used to reset the config so that it doesn't carry over between servers.
         /// </summary>
-        /// <param name="message">Dictionary of string and object, content of the event.</param>
-        public static void Event_OnClientStopped(Dictionary<string, object> message) {
+        /// <param name="message">ClientStopped, content of the event.</param>
+        public static void Event_OnClientStopped(ClientStopped message) {
             if (NetworkManager.Singleton == null || ServerFunc.IsDedicatedServer())
                 return;
 

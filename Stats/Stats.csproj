@@ -128,6 +128,18 @@
     <Reference Include="Puck">
       <HintPath>C:\Users\oomtm\Desktop\PuckModding\Puck1153\DLLs\Puck.dll</HintPath>
     </Reference>
+    <Reference Include="Puck.Bootstrap">
+      <HintPath>C:\Users\oomtm\Desktop\PuckModding\Puck1153\DLLs\Puck.Bootstrap.dll</HintPath>
+    </Reference>
+    <Reference Include="Puck.Core">
+      <HintPath>C:\Users\oomtm\Desktop\PuckModding\Puck1153\DLLs\Puck.Core.dll</HintPath>
+    </Reference>
+    <Reference Include="Puck.SocketIO">
+      <HintPath>C:\Users\oomtm\Desktop\PuckModding\Puck1153\DLLs\Puck.SocketIO.dll</HintPath>
+    </Reference>
+    <Reference Include="Puck.UI">
+      <HintPath>C:\Users\oomtm\Desktop\PuckModding\Puck1153\DLLs\Puck.UI.dll</HintPath>
+    </Reference>
     <Reference Include="SingularityGroup.HotReload.Runtime.Public">
       <HintPath>C:\Users\oomtm\Desktop\PuckModding\Puck1153\DLLs\SingularityGroup.HotReload.Runtime.Public.dll</HintPath>
     </Reference>
