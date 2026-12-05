@@ -3263,8 +3263,8 @@ namespace oomtm450PuckMod_Ruleset {
             PauseGame();
 
             if (millisecondsPauseMin != int.MaxValue && millisecondsPauseMax != int.MaxValue) {
-                _ = Task.Run(() => {
-                    Thread.Sleep(new System.Random().Next(millisecondsPauseMin, millisecondsPauseMax + 1));
+                _ = Task.Run(async () => {
+                    await Task.Delay(new System.Random().Next(millisecondsPauseMin, millisecondsPauseMax + 1));
                     _doFaceoff = true;
                 });
             }
