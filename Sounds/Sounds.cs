@@ -8,7 +8,6 @@ using System.Globalization;
 using System.Reflection;
 using Unity.Netcode;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 
 namespace oomtm450PuckMod_Sounds {
     public class Sounds : IPuckPlugin {
@@ -16,7 +15,7 @@ namespace oomtm450PuckMod_Sounds {
         /// <summary>
         /// Const string, version of the mod.
         /// </summary>
-        private static readonly string MOD_VERSION = "0.5.1";
+        private static readonly string MOD_VERSION = "0.5.2";
 
         /// <summary>
         /// List of string, last released versions of the mod.
@@ -39,6 +38,7 @@ namespace oomtm450PuckMod_Sounds {
             "0.4.3c",
             "0.4.3d",
             "0.5.0",
+            "0.5.1",
         });
 
         /// <summary>
@@ -641,8 +641,8 @@ namespace oomtm450PuckMod_Sounds {
 
                 Logging.Log($"Enabling...", ServerConfig, true);
 
-                if (Application.version != Codebase.Constants.CURRENT_APPLICATION_VERSION && Application.version != "897")
-                    Logging.LogWarning($"Server game version is {Application.version} and not {Codebase.Constants.CURRENT_APPLICATION_VERSION} or 897 !", ServerConfig);
+                if (Application.version != Codebase.Constants.CURRENT_APPLICATION_VERSION)
+                    Logging.LogWarning($"Server game version is {Application.version} and not {Codebase.Constants.CURRENT_APPLICATION_VERSION} !", ServerConfig);
 
                 _harmony.PatchAll();
 

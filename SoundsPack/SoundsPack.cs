@@ -4,7 +4,6 @@ using oomtm450PuckMod_SoundsPack.Configs;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.IO;
 using System.Reflection;
 using Unity.Netcode;
 using UnityEngine;
@@ -15,7 +14,7 @@ namespace oomtm450PuckMod_SoundsPack {
         /// <summary>
         /// Const string, version of the mod.
         /// </summary>
-        private static readonly string MOD_VERSION = "1.0.3";
+        private static readonly string MOD_VERSION = "1.0.4";
 
         /// <summary>
         /// List of string, last released versions of the mod.
@@ -24,6 +23,7 @@ namespace oomtm450PuckMod_SoundsPack {
             "1.0.0",
             "1.0.1",
             "1.0.2",
+            "1.0.3",
         });
 
         /// <summary>
@@ -34,12 +34,6 @@ namespace oomtm450PuckMod_SoundsPack {
         });
 
         private static readonly ReadOnlyCollection<string> SUPPORTED_GAME_VERSIONS = new ReadOnlyCollection<string>(new List<string> {
-            "897",
-            "1117",
-            "1149",
-            "1153",
-            "1213",
-            "1231",
             Codebase.Constants.CURRENT_APPLICATION_VERSION,
         });
         #endregion
