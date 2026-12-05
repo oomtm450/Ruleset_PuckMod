@@ -8,7 +8,6 @@ using System.Globalization;
 using System.Reflection;
 using Unity.Netcode;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 
 namespace oomtm450PuckMod_Sounds {
     public class Sounds : IPuckPlugin {
@@ -16,7 +15,7 @@ namespace oomtm450PuckMod_Sounds {
         /// <summary>
         /// Const string, version of the mod.
         /// </summary>
-        private static readonly string MOD_VERSION = "0.5.1";
+        private static readonly string MOD_VERSION = "0.5.2";
 
         /// <summary>
         /// List of string, last released versions of the mod.
@@ -39,6 +38,7 @@ namespace oomtm450PuckMod_Sounds {
             "0.4.3c",
             "0.4.3d",
             "0.5.0",
+            "0.5.1",
         });
 
         /// <summary>
@@ -174,10 +174,10 @@ namespace oomtm450PuckMod_Sounds {
 
         #region Harmony Patches
         /// <summary>
-        /// Class that patches the OnGameStateChanged event from BaseGameMode.
+        /// Class that patches the HandleGameStateChanged event from BaseGameMode.
         /// </summary>
-        [HarmonyPatch(typeof(BaseGameMode<BaseGameModeConfig>), "OnGameStateChanged")]
-        public class BaseGameMode_OnGameStateChanged_Patch {
+        [HarmonyPatch(typeof(BaseGameMode<BaseGameModeConfig>), "HandleGameStateChanged")]
+        public class BaseGameMode_HandleGameStateChanged_Patch {
             [HarmonyPrefix]
             public static bool Prefix(GameState oldGameState, GameState newGameState) {
                 try {
@@ -216,7 +216,7 @@ namespace oomtm450PuckMod_Sounds {
                         }
                         else if (string.IsNullOrEmpty(_currentMusicPlayingType)) {
                             if (newGameState.Phase == GamePhase.FaceOff) {
-                                if (!_hasPlayedLastMinuteMusic && GameManager.Instance.Tick <= 60 && GameManager.Instance.Period == 3) {
+                                if (!_hasPlayedLastMinuteMusic && Managers.Game.Tick <= 60 && Managers.Game.Period == 3) {
                                     _hasPlayedLastMinuteMusic = true;
                                     _currentMusicPlayingType = Codebase.SoundsSystem.LAST_MINUTE_MUSIC;
                                 }
@@ -238,7 +238,7 @@ namespace oomtm450PuckMod_Sounds {
                     }
                 }
                 catch (Exception ex) {
-                    Logging.LogError($"Error in {nameof(BaseGameMode_OnGameStateChanged_Patch)} Prefix().\n{ex}", ServerConfig);
+                    Logging.LogError($"Error in {nameof(BaseGameMode_HandleGameStateChanged_Patch)} Prefix().\n{ex}", ServerConfig);
                 }
 
                 return true;
@@ -262,16 +262,16 @@ namespace oomtm450PuckMod_Sounds {
                     }
                 }
                 catch (Exception ex) {
-                    Logging.LogError($"Error in {nameof(BaseGameMode_OnGameStateChanged_Patch)} Postfix().\n{ex}", ServerConfig);
+                    Logging.LogError($"Error in {nameof(BaseGameMode_HandleGameStateChanged_Patch)} Postfix().\n{ex}", ServerConfig);
                 }
             }
         }
 
         /// <summary>
-        /// Class that patches the OnPreGameTimedOut event from StandardGameMode.
+        /// Class that patches the HandlePreGameTimedOut event from StandardGameMode.
         /// </summary>
-        [HarmonyPatch(typeof(StandardGameMode<StandardGameModeConfig>), "OnPreGameTimedOut")]
-        public class StandardGameMode_OnPreGameTimedOut_Patch {
+        [HarmonyPatch(typeof(StandardGameMode<StandardGameModeConfig>), "HandlePreGameTimedOut")]
+        public class StandardGameMode_HandlePreGameTimedOut_Patch {
             [HarmonyPrefix]
             public static bool Prefix() {
                 try {
@@ -289,7 +289,7 @@ namespace oomtm450PuckMod_Sounds {
                     _sentOutOfDateMessage.Clear();
                 }
                 catch (Exception ex) {
-                    Logging.LogError($"Error in {nameof(StandardGameMode_OnPreGameTimedOut_Patch)} Prefix().\n{ex}", ServerConfig);
+                    Logging.LogError($"Error in {nameof(StandardGameMode_HandlePreGameTimedOut_Patch)} Prefix().\n{ex}", ServerConfig);
                 }
 
                 return true;
@@ -317,7 +317,7 @@ namespace oomtm450PuckMod_Sounds {
                     if (!ServerFunc.IsDedicatedServer())
                         return true;
 
-                    _lastGoalScorerSteamId = goalPlayer != null ? goalPlayer.SteamId.Value.ToString() : "";
+                    _lastGoalScorerSteamId = goalPlayer != null ? goalPlayer.SteamId : "";
 
                     // Donor horn swap: send to all clients NOW, before the game's internal horn RPC fires.
                     // Empty hornId means non-donor or no horn picked — skip the message entirely; the
@@ -345,7 +345,7 @@ namespace oomtm450PuckMod_Sounds {
         [HarmonyPatch(typeof(SynchronizedAudio), "Server_PlayRpc")]
         public class SynchronizedAudio_Server_PlayRpc_Patch {
             [HarmonyPrefix]
-            public static bool Prefix(SynchronizedAudio __instance, ref float volume, ref float pitch, ref bool isOneShot, int clipIndex, float time, bool fadeIn, float fadeInDuration, bool fadeOut, float fadeOutDuration, float duration, RpcParams rpcParams) {
+            public static bool Prefix(SynchronizedAudio __instance, ref float volume, ref float pitch, ref bool isOneShot) {
                 try {
                     // If this is the server or the custom goal horns are turned off, do not use the patch.
                     if (ServerFunc.IsDedicatedServer() || !ClientConfig.CustomGoalHorns || ClientConfig.DisableMod)
@@ -353,8 +353,9 @@ namespace oomtm450PuckMod_Sounds {
 
                     AudioSource audioSource = SystemFunc.GetPrivateField<AudioSource>(typeof(SynchronizedAudio), __instance, "audioSource");
 
-                    if (audioSource.name == "Blue Goal" || audioSource.name == "Red Goal") {
-                        _soundsSystem?.TryApplyPendingHorn(audioSource);
+                    string goalHornKey = SoundsSystem.GetGoalHornKey(audioSource);
+                    if (goalHornKey != null) {
+                        _soundsSystem?.TryApplyPendingHorn(audioSource, goalHornKey);
                         if (audioSource.clip == null)
                             return false;
 
@@ -374,7 +375,7 @@ namespace oomtm450PuckMod_Sounds {
         /// <summary>
         /// Class that patches the Client_SendChatMessage event from ChatManager.
         /// </summary>
-        [HarmonyPatch(typeof(ChatManager), nameof(ChatManager.Client_SendChatMessage))]
+        [HarmonyPatch(typeof(ChatManager), "Client_SendChatMessage")]
         public class ChatManager_Client_SendChatMessage_Patch {
             [HarmonyPrefix]
             public static bool Prefix(string content, bool isQuickChat, bool isTeamChat) {
@@ -640,8 +641,8 @@ namespace oomtm450PuckMod_Sounds {
 
                 Logging.Log($"Enabling...", ServerConfig, true);
 
-                if (Application.version != Codebase.Constants.CURRENT_APPLICATION_VERSION && Application.version != "897")
-                    Logging.LogWarning($"Server game version is {Application.version} and not {Codebase.Constants.CURRENT_APPLICATION_VERSION} or 897 !", ServerConfig);
+                if (Application.version != Codebase.Constants.CURRENT_APPLICATION_VERSION)
+                    Logging.LogWarning($"Server game version is {Application.version} and not {Codebase.Constants.CURRENT_APPLICATION_VERSION} !", ServerConfig);
 
                 _harmony.PatchAll();
 
@@ -663,15 +664,15 @@ namespace oomtm450PuckMod_Sounds {
                 Logging.Log("Subscribing to events.", ServerConfig, true);
 
                 if (ServerFunc.IsDedicatedServer()) {
-                    EventManager.AddEventListener(nameof(Event_Everyone_OnClientConnected), Event_Everyone_OnClientConnected);
-                    EventManager.AddEventListener(nameof(Event_Everyone_OnClientDisconnected), Event_Everyone_OnClientDisconnected);
-                    EventManager.AddEventListener(nameof(Event_Everyone_OnPlayerGameStateChanged), Event_Everyone_OnPlayerGameStateChanged);
-                    EventManager.AddEventListener(Codebase.Constants.SOUNDS_MOD_NAME, Event_OnSoundsTrigger);
+                    EventManager.Subscribe<ClientConnectedToServer>(Event_Server_OnClientConnected);
+                    EventManager.Subscribe<ClientDisconnectedFromServer>(Event_Server_OnClientDisconnected);
+                    EventManager.Subscribe<PlayerGameStateChanged>(Event_Everyone_OnPlayerGameStateChanged);
+                    ModEvents.AddEventListener(Codebase.Constants.SOUNDS_MOD_NAME, Event_OnSoundsTrigger);
                 }
                 else {
-                    EventManager.AddEventListener(nameof(Event_OnSceneLoaded), Event_OnSceneLoaded);
-                    EventManager.AddEventListener(nameof(Event_OnClientStopped), Event_OnClientStopped);
-                    EventManager.AddEventListener(Codebase.Constants.SOUNDS_MOD_NAME + nameof(Event_PlaySound), Event_PlaySound);
+                    EventManager.Subscribe<SceneLoaded>(Event_OnSceneLoaded);
+                    EventManager.Subscribe<ClientStopped>(Event_OnClientStopped);
+                    ModEvents.AddEventListener(Codebase.Constants.SOUNDS_MOD_NAME + nameof(Event_PlaySound), Event_PlaySound);
                 }
 
                 Logging.Log("Unpatching unused code.", ServerConfig, true);
@@ -718,16 +719,16 @@ namespace oomtm450PuckMod_Sounds {
                 Logging.Log("Unsubscribing from events.", ServerConfig, true);
                 NetworkCommunication.RemoveFromNotLogList(DATA_NAMES_TO_IGNORE);
                 if (ServerFunc.IsDedicatedServer()) {
-                    EventManager.RemoveEventListener(nameof(Event_Everyone_OnClientConnected), Event_Everyone_OnClientConnected);
-                    EventManager.RemoveEventListener(nameof(Event_Everyone_OnClientDisconnected), Event_Everyone_OnClientDisconnected);
-                    EventManager.RemoveEventListener(nameof(Event_Everyone_OnPlayerGameStateChanged), Event_Everyone_OnPlayerGameStateChanged);
-                    EventManager.RemoveEventListener(Codebase.Constants.SOUNDS_MOD_NAME, Event_OnSoundsTrigger);
+                    EventManager.Unsubscribe<ClientConnectedToServer>(Event_Server_OnClientConnected);
+                    EventManager.Unsubscribe<ClientDisconnectedFromServer>(Event_Server_OnClientDisconnected);
+                    EventManager.Unsubscribe<PlayerGameStateChanged>(Event_Everyone_OnPlayerGameStateChanged);
+                    ModEvents.RemoveEventListener(Codebase.Constants.SOUNDS_MOD_NAME, Event_OnSoundsTrigger);
                     NetworkManager.Singleton?.CustomMessagingManager?.UnregisterNamedMessageHandler(Constants.FROM_CLIENT_TO_SERVER);
                 }
                 else {
-                    EventManager.RemoveEventListener(nameof(Event_OnSceneLoaded), Event_OnSceneLoaded);
-                    EventManager.RemoveEventListener(nameof(Event_OnClientStopped), Event_OnClientStopped);
-                    EventManager.RemoveEventListener(Codebase.Constants.SOUNDS_MOD_NAME + nameof(Event_PlaySound), Event_PlaySound);
+                    EventManager.Unsubscribe<SceneLoaded>(Event_OnSceneLoaded);
+                    EventManager.Unsubscribe<ClientStopped>(Event_OnClientStopped);
+                    ModEvents.RemoveEventListener(Codebase.Constants.SOUNDS_MOD_NAME + nameof(Event_PlaySound), Event_PlaySound);
                     NetworkManager.Singleton?.CustomMessagingManager?.UnregisterNamedMessageHandler(Constants.FROM_SERVER_TO_CLIENT);
                 }
 
@@ -764,15 +765,14 @@ namespace oomtm450PuckMod_Sounds {
         /// Method called when a scene has being loaded by Unity.
         /// Used to load assets.
         /// </summary>
-        /// <param name="message">Dictionary of string and object, content of the event.</param>
-        public static void Event_OnSceneLoaded(Dictionary<string, object> message) {
+        /// <param name="message">SceneLoaded, content of the event.</param>
+        public static void Event_OnSceneLoaded(SceneLoaded message) {
             try {
                 // If this is the server, do not use the patch.
                 if (ServerFunc.IsDedicatedServer())
                     return;
 
-                Scene scene = (Scene)message["scene"];
-                if (scene == null || scene.buildIndex != 2)
+                if (!SystemFunc.IsLevelScene(message.Scene))
                     return;
 
                 LoadAssets();
@@ -934,16 +934,15 @@ namespace oomtm450PuckMod_Sounds {
         /// Method called when a client has connected (joined a server) on the server-side.
         /// Used to set server-sided stuff after the game has loaded.
         /// </summary>
-        /// <param name="message">Dictionary of string and object, content of the event.</param>
-        public static void Event_Everyone_OnClientConnected(Dictionary<string, object> message) {
+        /// <param name="message">ClientConnectedToServer, content of the event.</param>
+        public static void Event_Server_OnClientConnected(ClientConnectedToServer message) {
             if (!ServerFunc.IsDedicatedServer())
                 return;
 
             try {
                 Server_RegisterNamedMessageHandler();
 
-                ulong clientId = (ulong)message["clientId"];
-                string clientSteamId = PlayerManager.Instance.GetPlayerByClientId(clientId).SteamId.Value.ToString();
+                ulong clientId = message.ClientId;
                 try {
                     _players_ClientId_SteamId.Add(clientId, "");
                 }
@@ -953,7 +952,7 @@ namespace oomtm450PuckMod_Sounds {
                 }
             }
             catch (Exception ex) {
-                Logging.LogError($"Error in {nameof(Event_Everyone_OnClientConnected)}.\n{ex}", ServerConfig);
+                Logging.LogError($"Error in {nameof(Event_Server_OnClientConnected)}.\n{ex}", ServerConfig);
             }
         }
 
@@ -961,13 +960,13 @@ namespace oomtm450PuckMod_Sounds {
         /// Method called when a client has disconnect (left a server) on the server-side.
         /// Used to unset data linked to the player like rule status.
         /// </summary>
-        /// <param name="message">Dictionary of string and object, content of the event.</param>
-        public static void Event_Everyone_OnClientDisconnected(Dictionary<string, object> message) {
+        /// <param name="message">ClientDisconnectedFromServer, content of the event.</param>
+        public static void Event_Server_OnClientDisconnected(ClientDisconnectedFromServer message) {
             if (!ServerFunc.IsDedicatedServer())
                 return;
 
             try {
-                ulong clientId = (ulong)message["clientId"];
+                ulong clientId = message.ClientId;
                 string clientSteamId;
                 try {
                     clientSteamId = _players_ClientId_SteamId[clientId];
@@ -982,7 +981,7 @@ namespace oomtm450PuckMod_Sounds {
                 _players_ClientId_SteamId.Remove(clientId);
             }
             catch (Exception ex) {
-                Logging.LogError($"Error in {nameof(Event_Everyone_OnClientDisconnected)}.\n{ex}", ServerConfig);
+                Logging.LogError($"Error in {nameof(Event_Server_OnClientDisconnected)}.\n{ex}", ServerConfig);
             }
         }
 
@@ -990,8 +989,8 @@ namespace oomtm450PuckMod_Sounds {
         /// Method called when the client has stopped on the client-side.
         /// Used to reset the config so that it doesn't carry over between servers.
         /// </summary>
-        /// <param name="message">Dictionary of string and object, content of the event.</param>
-        public static void Event_OnClientStopped(Dictionary<string, object> message) {
+        /// <param name="message">ClientStopped, content of the event.</param>
+        public static void Event_OnClientStopped(ClientStopped message) {
             if (NetworkManager.Singleton == null || ServerFunc.IsDedicatedServer())
                 return;
 
@@ -1020,12 +1019,15 @@ namespace oomtm450PuckMod_Sounds {
             }
         }
 
-        public static void Event_Everyone_OnPlayerGameStateChanged(Dictionary<string, object> message) { // TODO : Optimize by using another function that gets called less often.
+        public static void Event_Everyone_OnPlayerGameStateChanged(PlayerGameStateChanged message) { // TODO : Optimize by using another function that gets called less often.
             // Use the event to link client Ids to Steam Ids.
             Dictionary<ulong, string> players_ClientId_SteamId_ToChange = new Dictionary<ulong, string>();
             foreach (var kvp in _players_ClientId_SteamId) {
-                if (string.IsNullOrEmpty(kvp.Value))
-                    players_ClientId_SteamId_ToChange.Add(kvp.Key, PlayerManager.Instance.GetPlayerByClientId(kvp.Key).SteamId.Value.ToString());
+                if (string.IsNullOrEmpty(kvp.Value)) {
+                    Player player = PlayerRegistry.GetPlayerByClientId(kvp.Key);
+                    if (player)
+                        players_ClientId_SteamId_ToChange.Add(kvp.Key, player.SteamId);
+                }
             }
 
             foreach (var kvp in players_ClientId_SteamId_ToChange) {
@@ -1088,7 +1090,7 @@ namespace oomtm450PuckMod_Sounds {
                         if (dataStr != "1")
                             break;
 
-                        /*ServerManager.Instance.Server_KickPlayer(PlayerManager.Instance.GetPlayerByClientId(clientId), DisconnectionCode.Kicked,
+                        /*Managers.Server.Server_KickPlayer(PlayerRegistry.GetPlayerByClientId(clientId), DisconnectionCode.Kicked,
                             $"{Constants.WORKSHOP_MOD_NAME} mod is out of date. Unsubscribe in the workshop and restart your game to update.", false);*/
 
                         if (!_sentOutOfDateMessage.TryGetValue(clientId, out DateTime lastCheckTime)) {
@@ -1098,11 +1100,12 @@ namespace oomtm450PuckMod_Sounds {
 
                         DateTime now = DateTime.UtcNow;
                         if (lastCheckTime + TimeSpan.FromSeconds(900) < now) {
-                            if (string.IsNullOrEmpty(PlayerManager.Instance.GetPlayerByClientId(clientId).Username.Value.ToString()))
+                            Player outOfDatePlayer = PlayerRegistry.GetPlayerByClientId(clientId);
+                            if (!outOfDatePlayer || string.IsNullOrEmpty(outOfDatePlayer.Username))
                                 break;
 
                             Logging.Log($"Warning client {clientId} mod out of date.", ServerConfig);
-                            ChatManager.Instance.Server_BroadcastChatMessage($"{PlayerManager.Instance.GetPlayerByClientId(clientId).Username.Value} : {Constants.WORKSHOP_MOD_NAME} Mod is out of date. Please unsubscribe from {Constants.WORKSHOP_MOD_NAME} and all SoundsPack in the workshop and restart your game to update.");
+                            Managers.Chat.Server_BroadcastChatMessage($"{outOfDatePlayer.Username} : {Constants.WORKSHOP_MOD_NAME} Mod is out of date. Please unsubscribe from {Constants.WORKSHOP_MOD_NAME} and all SoundsPack in the workshop and restart your game to update.");
                             _sentOutOfDateMessage[clientId] = now;
                         }
                         break;
@@ -1332,7 +1335,7 @@ namespace oomtm450PuckMod_Sounds {
             if (!ServerConfig.EnableMusic)
                 return;
 
-            if (!_hasPlayedLastMinuteMusic && GameManager.Instance.Tick <= 60 && GameManager.Instance.GameState.Value.Period == 3) {
+            if (!_hasPlayedLastMinuteMusic && Managers.Game.Tick <= 60 && Managers.Game.Period == 3) {
                 _hasPlayedLastMinuteMusic = true;
                 _currentMusicPlayingType = Codebase.SoundsSystem.LAST_MINUTE_MUSIC_DELAYED;
             }
@@ -1374,7 +1377,7 @@ namespace oomtm450PuckMod_Sounds {
         private static List<string> GetModsList() {
             List<string> mods = new List<string>();
 
-            foreach (Mod mod in ModManager.EnabledMods) {
+            foreach (Mod mod in ModManager.GetEnabledMods()) {
                 Assembly modAssembly = SystemFunc.GetPrivateField<Assembly>(typeof(BasePlugin<BasePluginState>), mod, "assembly");
                 if (modAssembly == null)
                     continue;

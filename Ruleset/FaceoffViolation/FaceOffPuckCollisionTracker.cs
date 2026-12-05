@@ -45,16 +45,16 @@ namespace oomtm450PuckMod_Ruleset.FaceoffViolation {
         private readonly LockList<Player> _frozenPlayers = new LockList<Player>();
 
         private void Awake() {
-            EventManager.AddEventListener("Event_Everyone_OnGameStateChanged", Event_Everyone_OnGameStateChanged);
+            EventManager.Subscribe<GameStateChanged>(Event_Everyone_OnGameStateChanged);
         }
 
         private void OnDestroy() {
-            EventManager.RemoveEventListener("Event_Everyone_OnGameStateChanged", Event_Everyone_OnGameStateChanged);
+            EventManager.Unsubscribe<GameStateChanged>(Event_Everyone_OnGameStateChanged);
         }
 
-        private void Event_Everyone_OnGameStateChanged(Dictionary<string, object> message) {
-            GameState oldGameState = (GameState)message["oldGameState"];
-            GameState newGameState = (GameState)message["newGameState"];
+        private void Event_Everyone_OnGameStateChanged(GameStateChanged message) {
+            GameState oldGameState = message.OldGameState;
+            GameState newGameState = message.NewGameState;
 
             if (oldGameState.Phase == newGameState.Phase)
                 return;
@@ -87,7 +87,7 @@ namespace oomtm450PuckMod_Ruleset.FaceoffViolation {
             // Monitor during faceoff and after drop
             if (!_puckTouchedIce || _isFaceOffActive) {
                 if (_puckDropHeight == float.MaxValue) {
-                    Puck puck = PuckManager.Instance.GetPuck();
+                    Puck puck = PuckRegistry.GetPuck();
                     if (!puck)
                         return;
                     _puckDropHeight = puck.transform.position.y;
@@ -99,7 +99,7 @@ namespace oomtm450PuckMod_Ruleset.FaceoffViolation {
         }
 
         private void CheckPuckIceContact() {
-            Puck puck = PuckManager.Instance.GetPuck();
+            Puck puck = PuckRegistry.GetPuck();
 
             if (!puck)
                 return;
@@ -111,7 +111,7 @@ namespace oomtm450PuckMod_Ruleset.FaceoffViolation {
             _puckTouchedIce = true;
             _isMonitoring = false;
             FaceOffPuckCollisionTracker.StopMonitoring();
-            EventManager.TriggerEvent(Codebase.Constants.SOUNDS_MOD_NAME, new Dictionary<string, object> { { Codebase.SoundsSystem.STOP_SOUND, Codebase.SoundsSystem.MUSIC } });
+            ModEvents.TriggerEvent(Codebase.Constants.SOUNDS_MOD_NAME, new Dictionary<string, object> { { Codebase.SoundsSystem.STOP_SOUND, Codebase.SoundsSystem.MUSIC } });
         }
 
         private void CheckStickContact() {
@@ -145,7 +145,7 @@ namespace oomtm450PuckMod_Ruleset.FaceoffViolation {
 
             violation.ViolationCount++;
 
-            Logging.Log($"VIOLATION! #{violatingPlayer.Number.Value} {violatingPlayer.Username.Value} touched puck before ice contact. Count: {violation.ViolationCount}", Ruleset.ServerConfig);
+            Logging.Log($"VIOLATION! #{violatingPlayer.Number} {violatingPlayer.Username} touched puck before ice contact. Count: {violation.ViolationCount}", Ruleset.ServerConfig);
 
             // Always restart the faceoff first.
             RestartFaceoff();
@@ -155,7 +155,7 @@ namespace oomtm450PuckMod_Ruleset.FaceoffViolation {
                 if ((!Ruleset.ServerConfig.Penalty.FaceoffViolation && Ruleset.CurrentRefMode == RefMode.AI) || !PenaltyModule.GivePenalty(PenaltyType.FaceoffViolation, violatingPlayer, "", referee)) {
                     // Send penalty chat message.
                     Ruleset.SystemChatMessages.Add(
-                        $"PENALTY: #{violatingPlayer.Number.Value} {violatingPlayer.Username.Value} has {Ruleset.ServerConfig.Faceoff.MaxViolationsBeforePenalty} faceoff violations! Will be frozen after spawn."
+                        $"PENALTY: #{violatingPlayer.Number} {violatingPlayer.Username} has {Ruleset.ServerConfig.Faceoff.MaxViolationsBeforePenalty} faceoff violations! Will be frozen after spawn."
                     );
 
                     // Freeze player after they respawn at faceoff. (with delay)
@@ -168,7 +168,7 @@ namespace oomtm450PuckMod_Ruleset.FaceoffViolation {
             else {
                 // Just a violation - send chat message.
                 Ruleset.SystemChatMessages.Add(
-                    $"Faceoff Violation: #{violatingPlayer.Number.Value} {violatingPlayer.Username.Value} touched puck before ice! Restarting... ({violation.ViolationCount}/{Ruleset.ServerConfig.Faceoff.MaxViolationsBeforePenalty})"
+                    $"Faceoff Violation: #{violatingPlayer.Number} {violatingPlayer.Username} touched puck before ice! Restarting... ({violation.ViolationCount}/{Ruleset.ServerConfig.Faceoff.MaxViolationsBeforePenalty})"
                 );
             }
         }
@@ -206,7 +206,7 @@ namespace oomtm450PuckMod_Ruleset.FaceoffViolation {
 
             _frozenPlayers.Add(player);
 
-            Logging.Log($"Player {player.Username.Value} frozen at ({Ruleset.ServerConfig.Faceoff.PenaltyFreezeDistance}m back) after {Ruleset.ServerConfig.Faceoff.MaxViolationsBeforePenalty} violations!", Ruleset.ServerConfig);
+            Logging.Log($"Player {player.Username} frozen at ({Ruleset.ServerConfig.Faceoff.PenaltyFreezeDistance}m back) after {Ruleset.ServerConfig.Faceoff.MaxViolationsBeforePenalty} violations!", Ruleset.ServerConfig);
 
             // Unfreeze after configured duration.
             StartCoroutine(UnfreezePlayerAfterDelay(player, Ruleset.ServerConfig.Faceoff.PenaltyFreezeDuration));
@@ -224,7 +224,7 @@ namespace oomtm450PuckMod_Ruleset.FaceoffViolation {
             player.PlayerBody.Server_Unfreeze();
             Ruleset.UnfreezeStick(player.Stick);
             _frozenPlayers.Remove(player);
-            Logging.Log($"Player {player.Username.Value} unfrozen after penalty", Ruleset.ServerConfig);
+            Logging.Log($"Player {player.Username} unfrozen after penalty", Ruleset.ServerConfig);
         }
 
         private void RestartFaceoff() {

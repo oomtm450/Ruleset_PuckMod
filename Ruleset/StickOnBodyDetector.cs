@@ -76,8 +76,8 @@ namespace oomtm450PuckMod_Ruleset {
                 if (!Resolve(stick, c, out Player attacker, out Player victim, out PlayerBody victimBody, ref result))
                     return result;
 
-                string attackerId = attacker.SteamId.Value.ToString();
-                string victimId = victim.SteamId.Value.ToString();
+                string attackerId = attacker.SteamId;
+                string victimId = victim.SteamId;
                 string pairKey = attackerId + ">" + victimId;
                 float now = Time.time;
 
@@ -85,7 +85,7 @@ namespace oomtm450PuckMod_Ruleset {
                 if (Ruleset.ServerConfig.Penalty.HighStick) {
                     float contactHeight = c.GetContact(0).point.y - victimBody.transform.position.y;
 
-                    bool victimIsDown = victimBody.HasFallen.Value || victimBody.HasSlipped || victimBody.IsSlipping || victimBody.IsSideways;
+                    bool victimIsDown = victimBody.HasFallen || victimBody.HasSlipped || victimBody.IsSlipping || victimBody.IsSideways;
                     bool onHead = contactHeight > HEAD_HEIGHT && !victimIsDown;
 
                     if (onHead) {
@@ -147,8 +147,8 @@ namespace oomtm450PuckMod_Ruleset {
                 if (!Resolve(stick, c, out Player attacker, out Player victim, out PlayerBody victimBody, ref result))
                     return result;
 
-                string attackerId = attacker.SteamId.Value.ToString();
-                string victimId = victim.SteamId.Value.ToString();
+                string attackerId = attacker.SteamId;
+                string victimId = victim.SteamId;
                 string pairKey = attackerId + ">" + victimId;
                 float now = Time.time;
 
@@ -237,7 +237,7 @@ namespace oomtm450PuckMod_Ruleset {
             victim = null;
             victimBody = null;
 
-            if (!Ruleset.Logic || Ruleset.Paused || GameManager.Instance.Phase != GamePhase.Play)
+            if (!Ruleset.Logic || Ruleset.Paused || Managers.Game.Phase != GamePhase.Play)
                 return false;
 
             if (!stick || !stick.Player || c.contactCount == 0)

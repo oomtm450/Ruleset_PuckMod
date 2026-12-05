@@ -365,7 +365,7 @@ namespace oomtm450PuckMod_Ruleset {
             Ruleset.PenaltyTimersElapsed.Clear();
 
             Ruleset.DataToSendToAll.Add(new List<string> { Codebase.Constants.REMOVED_ALL_PENALTIES_DATANAME, "1", Constants.FROM_SERVER_TO_CLIENT, });
-            EventManager.TriggerEvent(Codebase.Constants.RULESET_MOD_NAME, new Dictionary<string, object> {
+            ModEvents.TriggerEvent(Codebase.Constants.RULESET_MOD_NAME, new Dictionary<string, object> {
                 { Codebase.Constants.REMOVED_ALL_PENALTIES_DATANAME, "1" },
             });
 
@@ -376,7 +376,7 @@ namespace oomtm450PuckMod_Ruleset {
             string penalizedPlayerSteamId;
 
             try {
-                penalizedPlayerSteamId = penalizedPlayer.SteamId.Value.ToString();
+                penalizedPlayerSteamId = penalizedPlayer.SteamId;
                 if (string.IsNullOrEmpty(penalizedPlayerSteamId))
                     return false;
             }
@@ -419,7 +419,7 @@ namespace oomtm450PuckMod_Ruleset {
                     return false;
             }
 
-            List<Player> teamPlayers = PlayerManager.Instance.GetPlayersByTeam(penalizedPlayer.Team).Where(x => !Codebase.PlayerFunc.IsGoalie(x)).ToList();
+            List<Player> teamPlayers = PlayerRegistry.GetPlayersByTeam(penalizedPlayer.Team).Where(x => !Codebase.PlayerFunc.IsGoalie(x)).ToList();
 
             if (teamPlayers.Count < Ruleset.ServerConfig.Penalty.MaximumPenaltyImmunedPlayersCountPerTeam)
                 return false;
@@ -442,7 +442,7 @@ namespace oomtm450PuckMod_Ruleset {
 
             if ((((penalizedPlayer.Team == PlayerTeam.Blue && PenalizedPlayersCountBlueTeam >= Ruleset.ServerConfig.Penalty.MaxPenalizedPlayersPerTeam) ||
                 (penalizedPlayer.Team == PlayerTeam.Red && PenalizedPlayersCountRedTeam >= Ruleset.ServerConfig.Penalty.MaxPenalizedPlayersPerTeam)) && penaltyList.Count == 0) ||
-                (teamPlayers.Count(x => !PenalizedPlayers.TryGetValue(x.SteamId.Value.ToString(), out LockList<Penalty> penalties) || penalties.Count == 0) < Ruleset.ServerConfig.Penalty.MaximumPenaltyImmunedPlayersCountPerTeam)) {
+                (teamPlayers.Count(x => !PenalizedPlayers.TryGetValue(x.SteamId, out LockList<Penalty> penalties) || penalties.Count == 0) < Ruleset.ServerConfig.Penalty.MaximumPenaltyImmunedPlayersCountPerTeam)) {
                 bool unpenalizeOnePlayer = false;
                 if (penalizedPlayer.Team == PlayerTeam.Blue) {
                     if (PenalizedPlayersCountBlueTeam != 0)
@@ -462,7 +462,7 @@ namespace oomtm450PuckMod_Ruleset {
 
                 KeyValuePair<string, LockList<Penalty>> _penalties = _penaltiesLINQ.First();
 
-                var _playerToUnpenalizeLINQ = teamPlayers.Where(x => x.SteamId.Value.ToString() == _penalties.Key);
+                var _playerToUnpenalizeLINQ = teamPlayers.Where(x => x.SteamId == _penalties.Key);
                 if (!_playerToUnpenalizeLINQ.Any())
                     return false;
 
@@ -487,7 +487,7 @@ namespace oomtm450PuckMod_Ruleset {
                     if (!Codebase.PlayerFunc.IsPlayerPlaying(teamPlayer) || Codebase.PlayerFunc.IsGoalie(teamPlayer) || teamPlayer.PlayerPosition.Name == Codebase.PlayerFunc.GOALIE_POSITION)
                         continue;
 
-                    if (PenalizedPlayers.TryGetValue(teamPlayer.SteamId.Value.ToString(), out LockList<Penalty> __penaltyList)) {
+                    if (PenalizedPlayers.TryGetValue(teamPlayer.SteamId, out LockList<Penalty> __penaltyList)) {
                         if (__penaltyList.Count != 0)
                             continue;
                     }
@@ -503,12 +503,12 @@ namespace oomtm450PuckMod_Ruleset {
                 else {
                     List<Player> possiblePlayersToPenalizeOffenseOnly = new List<Player>(possiblePlayersToPenalize.Where(x => x.PlayerPosition.Name != Codebase.PlayerFunc.LEFT_DEFENDER_POSITION && x.PlayerPosition.Name != Codebase.PlayerFunc.RIGHT_DEFENDER_POSITION));
                     if (possiblePlayersToPenalizeOffenseOnly.Count == 0)
-                        penalizedPlayer = possiblePlayersToPenalize.OrderBy(x => x.Goals.Value + x.Assists.Value).First();
+                        penalizedPlayer = possiblePlayersToPenalize.OrderBy(x => x.Goals + x.Assists).First();
                     else
-                        penalizedPlayer = possiblePlayersToPenalizeOffenseOnly.OrderBy(x => x.Goals.Value + x.Assists.Value).First();
+                        penalizedPlayer = possiblePlayersToPenalizeOffenseOnly.OrderBy(x => x.Goals + x.Assists).First();
                 }
 
-                penalizedPlayerSteamId = penalizedPlayer.SteamId.Value.ToString();
+                penalizedPlayerSteamId = penalizedPlayer.SteamId;
 
                 if (!PenalizedPlayers.TryGetValue(penalizedPlayerSteamId, out LockList<Penalty> _penaltyList)) {
                     _penaltyList = new LockList<Penalty>();
@@ -531,8 +531,8 @@ namespace oomtm450PuckMod_Ruleset {
             Penalty newPenalty = new Penalty(
                 penalizedPlayerSteamId,
                 penalizedPlayer.Team,
-                penalizedPlayer.Number.Value.ToString(),
-                penalizedPlayer.Username.Value.ToString(),
+                penalizedPlayer.Number.ToString(),
+                penalizedPlayer.Username,
                 penaltyType,
                 penalizedPlayer.PlayerPosition.Name,
                 receivingPlayerSteamId
@@ -543,19 +543,19 @@ namespace oomtm450PuckMod_Ruleset {
 
             string message;
             if (penalizedGoalie != null)
-                message = $"Penalty #{penalizedGoalie.Number.Value} {penalizedGoalie.Username.Value} (served by #{penalizedPlayer.Number.Value} {penalizedPlayer.Username.Value})";
+                message = $"Penalty #{penalizedGoalie.Number} {penalizedGoalie.Username} (served by #{penalizedPlayer.Number} {penalizedPlayer.Username})";
             else
-                message = $"Penalty #{penalizedPlayer.Number.Value} {penalizedPlayer.Username.Value}";
+                message = $"Penalty #{penalizedPlayer.Number} {penalizedPlayer.Username}";
 
             message += $", {penaltyTimeMilliseconds / 1000} seconds for {penaltyType.GetDescription("ToString")}";
             if (!string.IsNullOrEmpty(receivingPlayerSteamId)) {
-                Player receivingPlayer = PlayerManager.Instance.GetPlayerBySteamId(receivingPlayerSteamId);
+                Player receivingPlayer = PlayerRegistry.GetPlayerBySteamId(receivingPlayerSteamId);
                 if (Codebase.PlayerFunc.IsPlayerPlaying(receivingPlayer))
-                    message += $" on #{receivingPlayer.Number.Value} {receivingPlayer.Username.Value}";
+                    message += $" on #{receivingPlayer.Number} {receivingPlayer.Username}";
             }
 
             if (referee != null)
-                message += $", called by #{referee.Number.Value} {referee.Username.Value}";
+                message += $", called by #{referee.Number} {referee.Username}";
 
             Ruleset.SystemChatMessages.Add(message);
             Logging.Log(message, Ruleset.ServerConfig);
@@ -563,7 +563,7 @@ namespace oomtm450PuckMod_Ruleset {
             // TODO : Get actual ref signal.
             Ruleset.DataToSendToAll.Add(new List<string> { RefSignals.GetSignalConstant(true, penalizedPlayer.Team), RefSignals.HIGHSTICK_LINESMAN, Constants.FROM_SERVER_TO_CLIENT, });
             Ruleset.DataToSendToAll.Add(new List<string> { Codebase.Constants.PENALIZED_PLAYER_PENDING_DATANAME, penalizedPlayerSteamId, Constants.FROM_SERVER_TO_CLIENT, });
-            EventManager.TriggerEvent(Codebase.Constants.RULESET_MOD_NAME, new Dictionary<string, object> {
+            ModEvents.TriggerEvent(Codebase.Constants.RULESET_MOD_NAME, new Dictionary<string, object> {
                 { Codebase.Constants.PENALIZED_PLAYER_PENDING_DATANAME, penalizedPlayerSteamId },
                 { "pim", penaltyTimeMilliseconds },
             });
@@ -589,7 +589,7 @@ namespace oomtm450PuckMod_Ruleset {
                 Penalty firstPenalty = penalties.First();
                 firstPenalty.CurrentPenalty = true;
 
-                Player penalizedPlayer = PlayerManager.Instance.GetPlayerBySteamId(firstPenalty.SteamId);
+                Player penalizedPlayer = PlayerRegistry.GetPlayerBySteamId(firstPenalty.SteamId);
                 if (penalizedPlayer == null || !penalizedPlayer || !penalizedPlayer.IsCharacterSpawned)
                     continue;
 
@@ -619,7 +619,7 @@ namespace oomtm450PuckMod_Ruleset {
         }
 
         internal static void TeleportPlayer(string playerSteamId) {
-            Player player = PlayerManager.Instance.GetPlayerBySteamId(playerSteamId);
+            Player player = PlayerRegistry.GetPlayerBySteamId(playerSteamId);
             if (player == null || !player || !player.IsCharacterSpawned)
                 return;
 
@@ -667,7 +667,7 @@ namespace oomtm450PuckMod_Ruleset {
                 PenaltyBenchPositionIsOccupied[key] = new LockDictionary<int, bool>(PENALTY_BENCH_POSITION_DEFAULT);
 
             Ruleset.DataToSendToAll.Add(new List<string> { Codebase.Constants.PENALTIES_PAUSED_DATANAME, "1", Constants.FROM_SERVER_TO_CLIENT, });
-            EventManager.TriggerEvent(Codebase.Constants.RULESET_MOD_NAME, new Dictionary<string, object> {
+            ModEvents.TriggerEvent(Codebase.Constants.RULESET_MOD_NAME, new Dictionary<string, object> {
                 { Codebase.Constants.PENALTIES_PAUSED_DATANAME, "1" },
             });
         }
@@ -700,7 +700,7 @@ namespace oomtm450PuckMod_Ruleset {
 
             allPenaltiesSteamIdString = allPenaltiesSteamIdString.Remove(allPenaltiesSteamIdString.Length - 1);
             Ruleset.DataToSendToAll.Add(new List<string> { Codebase.Constants.PENALIZED_PLAYERS_DATANAME, allPenaltiesSteamIdString, Constants.FROM_SERVER_TO_CLIENT, });
-            EventManager.TriggerEvent(Codebase.Constants.RULESET_MOD_NAME, new Dictionary<string, object> {
+            ModEvents.TriggerEvent(Codebase.Constants.RULESET_MOD_NAME, new Dictionary<string, object> {
                 { Codebase.Constants.PENALIZED_PLAYERS_DATANAME, allPenaltiesSteamId },
             });
         }
@@ -723,7 +723,7 @@ namespace oomtm450PuckMod_Ruleset {
                     PenalizedPlayersInBoxCountRedTeam = 0;
             }
 
-            Player penalizedPlayer = PlayerManager.Instance.GetPlayerBySteamId(penalizedPlayerSteamId);
+            Player penalizedPlayer = PlayerRegistry.GetPlayerBySteamId(penalizedPlayerSteamId);
             if (penalizedPlayer != null && penalizedPlayer && penalizedPlayer.IsCharacterSpawned) {
                 if (penalizedPlayerTeam == PlayerTeam.Blue) {
                     penalizedPlayer.PlayerBody.Server_Teleport(INFRONT_BLUE_PENALTY_BOX_POSITION, PENALTY_ROTATION);
@@ -736,12 +736,12 @@ namespace oomtm450PuckMod_Ruleset {
 
                 penalizedPlayer.PlayerBody.Server_Unfreeze();
                 Ruleset.UnfreezeStick(penalizedPlayer.Stick);
-                Ruleset.SystemChatMessages.Add($"#{penalizedPlayer.Number.Value} {penalizedPlayer.Username.Value} UNPENALIZED");
-                Logging.Log($"#{penalizedPlayer.Number.Value} {penalizedPlayer.Username.Value} UNPENALIZED", Ruleset.ServerConfig);
+                Ruleset.SystemChatMessages.Add($"#{penalizedPlayer.Number} {penalizedPlayer.Username} UNPENALIZED");
+                Logging.Log($"#{penalizedPlayer.Number} {penalizedPlayer.Username} UNPENALIZED", Ruleset.ServerConfig);
             }
 
             Ruleset.DataToSendToAll.Add(new List<string> { Codebase.Constants.UNPENALIZED_PLAYER_DATANAME, penalizedPlayerSteamId, Constants.FROM_SERVER_TO_CLIENT, });
-            EventManager.TriggerEvent(Codebase.Constants.RULESET_MOD_NAME, new Dictionary<string, object> {
+            ModEvents.TriggerEvent(Codebase.Constants.RULESET_MOD_NAME, new Dictionary<string, object> {
                 { Codebase.Constants.UNPENALIZED_PLAYER_DATANAME, penalizedPlayerSteamId },
             });
         }
@@ -993,7 +993,7 @@ namespace oomtm450PuckMod_Ruleset {
                 }
 
                 PenaltyModule.UnpausePenalties();
-                if (GameManager.Instance.Phase != GamePhase.Play)
+                if (Managers.Game.Phase != GamePhase.Play)
                     PenaltyModule.PausePenalties();
             }
             catch (Exception ex) {
