@@ -28,7 +28,7 @@ namespace Codebase {
 
         #region Methods/Functions
         /// <summary>
-        /// Method that moves a player body and its stick to a position and rotation on the server. The clients follow with the synchronization of the game.
+        /// Method that moves a player body and its stick to a position and rotation on the server and stops them. The clients follow with the synchronization of the game.
         /// </summary>
         /// <param name="playerBody">PlayerBody, player body to teleport.</param>
         /// <param name="position">Vector3, new position.</param>
@@ -41,59 +41,58 @@ namespace Codebase {
             Vector3 oldPosition = rigidbody ? rigidbody.position : playerBody.transform.position;
             Quaternion oldRotation = rigidbody ? rigidbody.rotation : playerBody.transform.rotation;
 
-            if (rigidbody) {
-                rigidbody.position = position;
-                rigidbody.rotation = rotation;
-            }
-
             // The stick positioner is a child of the player body, so the stick targets follow the transform right away.
             playerBody.transform.SetPositionAndRotation(position, rotation);
 
-            Server_TeleportStick(playerBody, oldPosition, oldRotation, position, rotation);
+            if (rigidbody) {
+                rigidbody.position = position;
+                rigidbody.rotation = rotation;
+
+                if (!rigidbody.isKinematic) {
+                    rigidbody.linearVelocity = Vector3.zero;
+                    rigidbody.angularVelocity = Vector3.zero;
+                }
+            }
+
+            Server_TeleportStick(playerBody.Stick, oldPosition, oldRotation, position, rotation);
+
+            // Keeps the blade target speed of the stick positioner (only used for the stick sounds) from seeing the jump.
+            StickPositioner stickPositioner = playerBody.Player ? playerBody.Player.StickPositioner : null;
+            if (stickPositioner)
+                _stickPositionerLastBladeTargetPositionField?.SetValue(stickPositioner, stickPositioner.BladeTargetPosition);
         }
 
         /// <summary>
         /// Method that moves the stick of a player body with it after a teleport.
         /// The stick is a separate rigidbody that is pulled towards its targets, so it would be dragged at full force to the player otherwise.
         /// </summary>
-        /// <param name="playerBody">PlayerBody, player body that has been teleported.</param>
+        /// <param name="stick">Stick, stick of the player body that has been teleported.</param>
         /// <param name="oldPosition">Vector3, position of the player body before the teleport.</param>
         /// <param name="oldRotation">Quaternion, rotation of the player body before the teleport.</param>
         /// <param name="position">Vector3, position of the player body after the teleport.</param>
         /// <param name="rotation">Quaternion, rotation of the player body after the teleport.</param>
-        private static void Server_TeleportStick(PlayerBody playerBody, Vector3 oldPosition, Quaternion oldRotation, Vector3 position, Quaternion rotation) {
-            Stick stick = playerBody.Stick;
-            if (!stick || !stick.Rigidbody)
+        private static void Server_TeleportStick(Stick stick, Vector3 oldPosition, Quaternion oldRotation, Vector3 position, Quaternion rotation) {
+            if (!stick)
                 return;
 
-            StickPositioner stickPositioner = stick.StickPositioner;
+            Rigidbody rigidbody = stick.Rigidbody;
+            if (!rigidbody || rigidbody.isKinematic)
+                return;
 
-            // Keep the stick where it was relatively to the player body.
+            // Apply the motion of the player body to the stick, so it stays in the same pose relatively to the player body.
             Quaternion rotationDelta = rotation * Quaternion.Inverse(oldRotation);
-            Vector3 stickPosition = position + (rotationDelta * (stick.Rigidbody.position - oldPosition));
-            Quaternion stickRotation = rotationDelta * stick.Rigidbody.rotation;
+            Vector3 stickPosition = position + (rotationDelta * (rigidbody.position - oldPosition));
+            Quaternion stickRotation = rotationDelta * rigidbody.rotation;
 
-            // If the stick was not with the player body to begin with, place it like the game does when it spawns it.
-            if (stickPositioner && Vector3.Distance(stickPosition, stickPositioner.RaycastOriginPosition) > stickPositioner.Reach + stick.Length + 1f) {
-                stickPosition = stickPositioner.RaycastOriginPosition;
-                stickRotation = Quaternion.LookRotation(playerBody.transform.right, Vector3.up);
-            }
-
-            stick.Rigidbody.position = stickPosition;
-            stick.Rigidbody.rotation = stickRotation;
             stick.transform.SetPositionAndRotation(stickPosition, stickRotation);
-
-            if (!stick.Rigidbody.isKinematic) {
-                stick.Rigidbody.linearVelocity = playerBody.Rigidbody ? playerBody.Rigidbody.linearVelocity : Vector3.zero;
-                stick.Rigidbody.angularVelocity = Vector3.zero;
-            }
+            rigidbody.position = stickPosition;
+            rigidbody.rotation = stickRotation;
+            rigidbody.linearVelocity = Vector3.zero;
+            rigidbody.angularVelocity = Vector3.zero;
 
             // The controllers of the stick measure its speed from its last position, so they have to forget it.
             (_stickShaftHandlePIDControllerField?.GetValue(stick) as Vector3PIDController)?.Reset();
             (_stickBladeHandlePIDControllerField?.GetValue(stick) as Vector3PIDController)?.Reset();
-
-            if (stickPositioner)
-                _stickPositionerLastBladeTargetPositionField?.SetValue(stickPositioner, stickPositioner.BladeTargetPosition);
         }
 
         /// <summary>
