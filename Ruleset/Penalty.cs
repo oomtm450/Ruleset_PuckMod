@@ -373,28 +373,6 @@ namespace oomtm450PuckMod_Ruleset {
         }
 
         internal static bool GivePenalty(PenaltyType penaltyType, Player penalizedPlayer, string receivingPlayerSteamId = "", Player referee = null) {
-            if (referee == null) {
-                if (!Ruleset.ServerConfig.Penalty.Interference && (penaltyType == PenaltyType.Interference || penaltyType == PenaltyType.Tripping))
-                    return false;
-                if (!Ruleset.ServerConfig.Penalty.GoalieInterference && penaltyType == PenaltyType.GoalieInterference)
-                    return false;
-                if (!Ruleset.ServerConfig.Penalty.DelayOfGame && penaltyType == PenaltyType.DelayOfGame)
-                    return false;
-                if (!Ruleset.ServerConfig.Penalty.FaceoffViolation && penaltyType == PenaltyType.FaceoffViolation)
-                    return false;
-                if (!Ruleset.ServerConfig.Penalty.Embellishment && penaltyType == PenaltyType.Embellishment)
-                    return false;
-                if (!Ruleset.ServerConfig.Penalty.Roughing && penaltyType == PenaltyType.Roughing)
-                    return false;
-                if (!Ruleset.ServerConfig.Penalty.Charging && penaltyType == PenaltyType.Charging)
-                    return false;
-            }
-
-            List<Player> teamPlayers = PlayerManager.Instance.GetPlayersByTeam(penalizedPlayer.Team).Where(x => !Codebase.PlayerFunc.IsGoalie(x)).ToList();
-
-            if (teamPlayers.Count < Ruleset.ServerConfig.Penalty.MaximumPenaltyImmunedPlayersCountPerTeam)
-                return false;
-
             string penalizedPlayerSteamId;
 
             try {
@@ -415,21 +393,55 @@ namespace oomtm450PuckMod_Ruleset {
             if (penaltyList.Count == Ruleset.ServerConfig.Penalty.MaxPenaltiesCountPerPlayer)
                 return false;
 
+            if (referee == null) {
+                if (penaltyList.Any(x => x.CurrentPenalty))
+                    return false;
+
+                if (!Ruleset.ServerConfig.Penalty.Interference && (penaltyType == PenaltyType.Interference || penaltyType == PenaltyType.Tripping))
+                    return false;
+                if (!Ruleset.ServerConfig.Penalty.GoalieInterference && penaltyType == PenaltyType.GoalieInterference)
+                    return false;
+                if (!Ruleset.ServerConfig.Penalty.DelayOfGame && penaltyType == PenaltyType.DelayOfGame)
+                    return false;
+                if (!Ruleset.ServerConfig.Penalty.FaceoffViolation && penaltyType == PenaltyType.FaceoffViolation)
+                    return false;
+                if (!Ruleset.ServerConfig.Penalty.Embellishment && penaltyType == PenaltyType.Embellishment)
+                    return false;
+                if (!Ruleset.ServerConfig.Penalty.Roughing && penaltyType == PenaltyType.Roughing)
+                    return false;
+                if (!Ruleset.ServerConfig.Penalty.Charging && penaltyType == PenaltyType.Charging)
+                    return false;
+                if (!Ruleset.ServerConfig.Penalty.Slashing && penaltyType == PenaltyType.Slashing)
+                    return false;
+                if (!Ruleset.ServerConfig.Penalty.HighStick && penaltyType == PenaltyType.HighStick)
+                    return false;
+                if (!Ruleset.ServerConfig.Penalty.Hooking && penaltyType == PenaltyType.Hooking)
+                    return false;
+            }
+
+            List<Player> teamPlayers = PlayerManager.Instance.GetPlayersByTeam(penalizedPlayer.Team).Where(x => !Codebase.PlayerFunc.IsGoalie(x)).ToList();
+
+            if (teamPlayers.Count < Ruleset.ServerConfig.Penalty.MaximumPenaltyImmunedPlayersCountPerTeam)
+                return false;
+
             DateTime now = DateTime.UtcNow;
             if (!string.IsNullOrEmpty(receivingPlayerSteamId)) {
                 List<Penalty> allPenalties = GetAllPenalties();
-                if (allPenalties.Where(x => x.Team == penalizedPlayer.Team && x.PenaltyType == penaltyType && x.ReceivingPlayerSteamId == receivingPlayerSteamId).Any(x => (x.PenaltyDateTime - now).TotalMilliseconds < 4000)) // TODO : Config.
+                if (allPenalties.Where(x => x.Team == penalizedPlayer.Team && x.PenaltyType == penaltyType && x.ReceivingPlayerSteamId == receivingPlayerSteamId).Any(x => (now - x.PenaltyDateTime).TotalMilliseconds < 4000)) // TODO : Config.
                     return false;
 
-                if ((penaltyType == PenaltyType.Interference || penaltyType == PenaltyType.GoalieInterference) && allPenalties.Where(x => x.Team == penalizedPlayer.Team && (x.PenaltyType == PenaltyType.Charging) && x.ReceivingPlayerSteamId == receivingPlayerSteamId).Any(x => (x.PenaltyDateTime - now).TotalMilliseconds < 4000)) // TODO : Config.
+                if ((penaltyType == PenaltyType.Interference || penaltyType == PenaltyType.GoalieInterference) && allPenalties.Where(x => x.Team == penalizedPlayer.Team && (x.PenaltyType == PenaltyType.Charging) && x.ReceivingPlayerSteamId == receivingPlayerSteamId).Any(x => (now - x.PenaltyDateTime).TotalMilliseconds < 4000)) // TODO : Config.
                     return false;
 
-                if (penaltyType == PenaltyType.Roughing && allPenalties.Where(x => x.Team == penalizedPlayer.Team && (x.PenaltyType == PenaltyType.Interference || x.PenaltyType == PenaltyType.GoalieInterference || x.PenaltyType == PenaltyType.Charging) && x.ReceivingPlayerSteamId == receivingPlayerSteamId).Any(x => (x.PenaltyDateTime - now).TotalMilliseconds < 4000)) // TODO : Config.
+                if (penaltyType == PenaltyType.Roughing && allPenalties.Where(x => x.Team == penalizedPlayer.Team && (x.PenaltyType == PenaltyType.Interference || x.PenaltyType == PenaltyType.GoalieInterference || x.PenaltyType == PenaltyType.Charging) && x.ReceivingPlayerSteamId == receivingPlayerSteamId).Any(x => (now - x.PenaltyDateTime).TotalMilliseconds < 4000)) // TODO : Config.
+                    return false;
+
+                if ((penaltyType == PenaltyType.Interference || penaltyType == PenaltyType.GoalieInterference || penaltyType == PenaltyType.Slashing || penaltyType == PenaltyType.HighStick || penaltyType == PenaltyType.Hooking) && allPenalties.Where(x => x.Team == penalizedPlayer.Team && (x.PenaltyType == PenaltyType.Interference || x.PenaltyType == PenaltyType.GoalieInterference || x.PenaltyType == PenaltyType.Hooking || x.PenaltyType == PenaltyType.Slashing || x.PenaltyType == PenaltyType.HighStick) && x.ReceivingPlayerSteamId == receivingPlayerSteamId).Any(x => (now - x.PenaltyDateTime).TotalMilliseconds < 4000)) // TODO : Config.
                     return false;
             }
 
             if ((((penalizedPlayer.Team == PlayerTeam.Blue && PenalizedPlayersCountBlueTeam >= Ruleset.ServerConfig.Penalty.MaxPenalizedPlayersPerTeam) ||
-                (penalizedPlayer.Team == PlayerTeam.Red && PenalizedPlayersCountRedTeam >= Ruleset.ServerConfig.Penalty.MaxPenalizedPlayersPerTeam)) && penaltyList.Count >= Ruleset.ServerConfig.Penalty.MaxPenaltiesCountPerPlayer) ||
+                (penalizedPlayer.Team == PlayerTeam.Red && PenalizedPlayersCountRedTeam >= Ruleset.ServerConfig.Penalty.MaxPenalizedPlayersPerTeam)) && penaltyList.Count == 0) ||
                 (teamPlayers.Count(x => !PenalizedPlayers.TryGetValue(x.SteamId.Value.ToString(), out LockList<Penalty> penalties) || penalties.Count == 0) < Ruleset.ServerConfig.Penalty.MaximumPenaltyImmunedPlayersCountPerTeam)) {
                 bool unpenalizeOnePlayer = false;
                 if (penalizedPlayer.Team == PlayerTeam.Blue) {
@@ -461,7 +473,8 @@ namespace oomtm450PuckMod_Ruleset {
                 if (_penalties.Value.First().Timer.MillisecondsLeft > GetPenaltyTypeTime(penaltyType))
                     return false;
 
-                RemoveOnePenalty(_playerToUnpenalize.Team, true);
+                if (!RemoveOnePenalty(_playerToUnpenalize.Team, true, true))
+                    return false;
             }
 
             Player penalizedGoalie = null;
@@ -578,15 +591,19 @@ namespace oomtm450PuckMod_Ruleset {
 
                 Player penalizedPlayer = PlayerManager.Instance.GetPlayerBySteamId(firstPenalty.SteamId);
                 if (penalizedPlayer == null || !penalizedPlayer || !penalizedPlayer.IsCharacterSpawned)
-                    return;
+                    continue;
 
                 TeleportPlayer(penalizedPlayer);
             }
         }
 
-        internal static void AddTimeToAllPenalties(long milliseconds) {
-            foreach (Penalty penalty in GetAllPenalties())
+        internal static void AddTimeToAllActivePenalties(long milliseconds) {
+            foreach (Penalty penalty in GetAllPenalties()) {
+                if (!penalty.CurrentPenalty)
+                    continue;
+
                 penalty.Timer.AddTime(milliseconds);
+            }
         }
 
         internal static void TeleportPlayers() {
@@ -742,7 +759,7 @@ namespace oomtm450PuckMod_Ruleset {
             }
         }
 
-        internal static bool RemoveOnePenalty(PlayerTeam penalizedPlayerTeam, bool removePendingPenalty = false) {
+        internal static bool RemoveOnePenalty(PlayerTeam penalizedPlayerTeam, bool removePendingPenalty = false, bool removeSinglePenaltyOnly = false) {
             if (penalizedPlayerTeam == PlayerTeam.Blue) {
                 if (removePendingPenalty) {
                     if (PenalizedPlayersCountBlueTeam == 0)
@@ -764,7 +781,19 @@ namespace oomtm450PuckMod_Ruleset {
                 }
             }
 
-            Penalty penaltyToRemove = GetAllPenalties().Where(x => x.Team == penalizedPlayerTeam).OrderBy(x => x.Timer.MillisecondsLeft).FirstOrDefault();
+            Penalty penaltyToRemove = null;
+            var penalties = GetAllPenalties().Where(x => x.Team == penalizedPlayerTeam).OrderBy(x => x.Timer.MillisecondsLeft);
+            foreach (Penalty penalty in penalties) {
+                if (!removePendingPenalty && !penalty.CurrentPenalty)
+                    continue;
+
+                if (removeSinglePenaltyOnly && penalties.Count(x => x.SteamId == penalty.SteamId) > 1)
+                    continue;
+
+                penaltyToRemove = penalty;
+                break;
+            }
+
             if (penaltyToRemove == null || penaltyToRemove.Equals(default(Penalty)))
                 return false;
 
@@ -875,6 +904,15 @@ namespace oomtm450PuckMod_Ruleset {
 
                 case PenaltyType.Charging:
                     return Ruleset.ServerConfig.Penalty.ChargingTime;
+
+                case PenaltyType.Slashing:
+                    return Ruleset.ServerConfig.Penalty.SlashingTime;
+
+                case PenaltyType.HighStick:
+                    return Ruleset.ServerConfig.Penalty.HighStickTime;
+
+                case PenaltyType.Hooking:
+                    return Ruleset.ServerConfig.Penalty.HookingTime;
             }
 
             return PenaltyModule.LONG_PENALTY_TIME_MS;
@@ -976,5 +1014,9 @@ namespace oomtm450PuckMod_Ruleset {
         FaceoffViolation,
         Roughing,
         Charging,
+        Slashing,
+        [Description("High stick"), Category("ToString")]
+        HighStick,
+        Hooking,
     }
 }

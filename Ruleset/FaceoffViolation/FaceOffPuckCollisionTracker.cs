@@ -121,7 +121,8 @@ namespace oomtm450PuckMod_Ruleset.FaceoffViolation {
 
             Stick stick = FaceOffPuckCollisionTracker.LastStickCollision;
 
-            if (Ruleset.CurrentRefMode == RefMode.AI)
+            // Automatic call, only if enabled in the config. (the validator can exist just for the referee called violations)
+            if (Ruleset.ServerConfig.Faceoff.EnableViolations && Ruleset.CurrentRefMode == RefMode.AI)
                 HandlePuckViolation(stick.Player);
         }
 
@@ -233,7 +234,7 @@ namespace oomtm450PuckMod_Ruleset.FaceoffViolation {
 
             try {
                 Ruleset.DoFaceoff("", "", 0, 0, false, true, false, false);
-                PenaltyModule.AddTimeToAllPenalties((long)(DateTime.UtcNow - Ruleset.LastPlayPhaseStartDateTime).TotalMilliseconds);
+                PenaltyModule.AddTimeToAllActivePenalties((long)(DateTime.UtcNow - Ruleset.LastPlayPhaseStartDateTime).TotalMilliseconds);
             }
             catch (Exception ex) {
                 Logging.LogError($"Failed to restart faceoff.\n{ex}", Ruleset.ServerConfig);
