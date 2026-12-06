@@ -29,7 +29,7 @@ namespace oomtm450PuckMod_Ruleset {
         /// <summary>
         /// Const string, version of the mod.
         /// </summary>
-        private static readonly string MOD_VERSION = "1.2.0DEV5";
+        private static readonly string MOD_VERSION = "1.2.0DEV6";
 
         /// <summary>
         /// ReadOnlyCollection of string, last released versions of the mod.
@@ -57,6 +57,7 @@ namespace oomtm450PuckMod_Ruleset {
             "1.2.0DEV2",
             "1.2.0DEV3",
             "1.2.0DEV4",
+            "1.2.0DEV5",
         });
 
         /// <summary>
@@ -3263,8 +3264,8 @@ namespace oomtm450PuckMod_Ruleset {
             PauseGame();
 
             if (millisecondsPauseMin != int.MaxValue && millisecondsPauseMax != int.MaxValue) {
-                _ = Task.Run(() => {
-                    Thread.Sleep(new System.Random().Next(millisecondsPauseMin, millisecondsPauseMax + 1));
+                _ = Task.Run(async () => {
+                    await Task.Delay(new System.Random().Next(millisecondsPauseMin, millisecondsPauseMax + 1));
                     _doFaceoff = true;
                 });
             }
