@@ -220,6 +220,15 @@ namespace oomtm450PuckMod_Ruleset {
             { PlayerTeam.Red, null },
         };
 
+        /// <summary>
+        /// LockDictionary of PlayerTeam and Stopwatch, time since the first push of the current goalie interference window.
+        /// Used so that a goal scored right after the first push still counts (ServerConfig.GInt.PushGoalGraceMilliseconds).
+        /// </summary>
+        private static readonly LockDictionary<PlayerTeam, Stopwatch> _goalieIntFirstPushTimer = new LockDictionary<PlayerTeam, Stopwatch> {
+            { PlayerTeam.Blue, null },
+            { PlayerTeam.Red, null },
+        };
+
         private static readonly LockDictionary<Rule, (Vector3 Position, Codebase.Zone Zone)> _puckLastStateBeforeCall = new LockDictionary<Rule, (Vector3, Codebase.Zone)> {
             { Rule.None, (Vector3.zero, ZoneFunc.DEFAULT_ZONE) },
             { Rule.Offside, (Vector3.zero, ZoneFunc.DEFAULT_ZONE) },
@@ -1169,12 +1178,26 @@ namespace oomtm450PuckMod_Ruleset {
 
                         _ = _goalieIntTimer.TryGetValue(goalieOtherTeam, out Stopwatch watch);
 
+                        // If no goalie interference window is active, this push is the first one of a new window.
+                        bool isFirstPush = watch == null || !watch.IsRunning || watch.ElapsedMilliseconds >= ServerConfig.GInt.PushNoGoalMilliseconds;
+
                         if (watch == null) {
                             watch = new Stopwatch();
                             _goalieIntTimer[goalieOtherTeam] = watch;
                         }
 
                         watch.Restart();
+
+                        _ = _goalieIntFirstPushTimer.TryGetValue(goalieOtherTeam, out Stopwatch firstPushWatch);
+
+                        if (firstPushWatch == null) {
+                            firstPushWatch = new Stopwatch();
+                            _goalieIntFirstPushTimer[goalieOtherTeam] = firstPushWatch;
+                            isFirstPush = true;
+                        }
+
+                        if (isFirstPush)
+                            firstPushWatch.Restart();
                     }
                     else if (hasHitterDived) {
                         if (goalie.Team == hitter.Team)
@@ -3198,6 +3221,9 @@ namespace oomtm450PuckMod_Ruleset {
             foreach (PlayerTeam key in new List<PlayerTeam>(_goalieIntTimer.Keys))
                 _goalieIntTimer[key] = null;
 
+            foreach (PlayerTeam key in new List<PlayerTeam>(_goalieIntFirstPushTimer.Keys))
+                _goalieIntFirstPushTimer[key] = null;
+
             _lastForceOnPlayer = 0;
             _lastForceOnPlayerPlayerSteamId = "";
         }
@@ -3431,7 +3457,15 @@ namespace oomtm450PuckMod_Ruleset {
             if (watch == null)
                 return false;
 
-            return watch.ElapsedMilliseconds < ServerConfig.GInt.PushNoGoalMilliseconds;
+            if (watch.ElapsedMilliseconds >= ServerConfig.GInt.PushNoGoalMilliseconds)
+                return false;
+
+            // If the goal is scored right after the first push on the goalie, the push couldn't have affected the play, so the goal counts.
+            Stopwatch firstPushWatch = _goalieIntFirstPushTimer[team];
+            if (firstPushWatch != null && firstPushWatch.ElapsedMilliseconds < ServerConfig.GInt.PushGoalGraceMilliseconds)
+                return false;
+
+            return true;
         }
 
         private static bool IsGoalieIntEnabled(PlayerTeam team) {
