@@ -432,7 +432,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Bool, true if slashing is enabled.
         /// </summary>
-        public bool Slashing { get; set; } = true;
+        public bool Slashing { get; set; } = false;
         /// <summary>
         /// Int, time in the box for a slashing penalty in milliseconds.
         /// </summary>
@@ -453,7 +453,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Bool, true if high stick penalty is enabled.
         /// </summary>
-        public bool HighStick { get; set; } = true;
+        public bool HighStick { get; set; } = false;
         /// <summary>
         /// Int, time in the box for a high stick penalty in milliseconds.
         /// </summary>
@@ -661,7 +661,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Bool, true if a goalie gets out of his crease cancels an icing for the other team.
         /// </summary>
-        public bool GoalieOutOfCreaseCancelsIcing { get; set; } = true;
+        public bool GoalieOutOfCreaseCancelsIcing { get; set; } = false;
 
         /// <summary>
         /// Bool, true if a skater camping behind his hashmarks cancels an icing for the other team.
@@ -743,7 +743,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Bool, true to make only jumping high stick a hand pass situation.
         /// </summary>
-        public bool HandPassWhileJumpingOnly { get; set; } = false;
+        public bool HandPassWhileJumpingOnly { get; set; } = true;
 
         #region Constructors
         /// <summary>
