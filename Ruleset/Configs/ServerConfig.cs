@@ -789,7 +789,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Int, number of milliseconds after a push on the goalie to be considered no goal.
         /// </summary>
-        public int PushNoGoalMilliseconds { get; set; } = 3350;
+        public int PushNoGoalMilliseconds { get; set; } = 2000;
 
         /// <summary>
         /// Int, number of milliseconds after the first push on the goalie where a goal still counts.

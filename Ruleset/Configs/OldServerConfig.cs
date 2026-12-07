@@ -533,6 +533,11 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         public int PushNoGoalMilliseconds { get; } = 3400;  // TODO : Change after release.
 
         /// <summary>
+        /// Int, number of milliseconds after the first push on the goalie where a goal still counts.
+        /// </summary>
+        public int PushGoalGraceMilliseconds { get; set; } = 200;
+
+        /// <summary>
         /// Float, force threshold for a push on the goalie to be considered for goalie interference.
         /// </summary>
         public float CollisionForceThreshold { get; } = 0.9675f;
