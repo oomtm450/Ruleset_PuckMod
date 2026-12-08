@@ -178,6 +178,9 @@ namespace oomtm450PuckMod_Stats {
 
         /// <summary>Const string, name of the save percentage column of the scoreboard of the game.</summary>
         private const string SCOREBOARD_SAVE_PERC_COLUMN_NAME = "SavePercentage";
+
+        /// <summary>Const string, text of the save percentage column of the scoreboard for a skater that has no shot against.</summary>
+        private const string SCOREBOARD_NO_SAVE_PERC_TEXT = "-";
         #endregion
 
         #region Fields and Properties
@@ -2591,11 +2594,20 @@ namespace oomtm450PuckMod_Stats {
             if (!player || !PlayerUtils.IsPlayingTeam(player.Team))
                 return string.Empty;
 
-            string playerSteamId = player.SteamId;
-            if (!string.IsNullOrEmpty(playerSteamId) && _savePerc.TryGetValue(playerSteamId, out (int Saves, int Shots) savePerc))
-                return UIUtils.FormatSavePercentage(savePerc.Saves, Math.Max(0, savePerc.Shots - savePerc.Saves));
+            int saves = player.Saves;
+            int shots = player.Saves + player.GoalsAgainst;
 
-            return GetVanillaScoreboardSavePercText(player);
+            string playerSteamId = player.SteamId;
+            if (!string.IsNullOrEmpty(playerSteamId) && _savePerc.TryGetValue(playerSteamId, out (int Saves, int Shots) savePerc)) {
+                saves = savePerc.Saves;
+                shots = savePerc.Shots;
+            }
+
+            // Only goalies show a save percentage without any shot against, like the game does for everyone.
+            if (shots == 0 && !PlayerFunc.IsGoalie(player))
+                return SCOREBOARD_NO_SAVE_PERC_TEXT;
+
+            return GetGoalieSavePerc(saves, shots);
         }
 
         private static string GetVanillaScoreboardSOGText(Player player) {
