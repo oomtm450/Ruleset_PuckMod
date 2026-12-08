@@ -794,12 +794,12 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Int, number of milliseconds after the first push on the goalie where a goal still counts.
         /// </summary>
-        public int PushGoalGraceMilliseconds { get; set; } = 200;
+        public int PushGoalGraceMilliseconds { get; set; } = 250;
 
         /// <summary>
         /// Float, force threshold for a push on the goalie to be considered for goalie interference.
         /// </summary>
-        public float CollisionForceThreshold { get; set; } = 0.9675f;
+        public float CollisionForceThreshold { get; set; } = 1.05f;
 
         /// <summary>
         /// Int, number of milliseconds between each player push to be considered when finding blame for a goalie push.
@@ -809,7 +809,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Float, radius of a goalie. Make higher to augment the crease size for goalie interference calls.
         /// </summary>
-        public float GoalieRadius { get; set; } = 0.86f;
+        public float GoalieRadius { get; set; } = 0.84f;
 
         #region Constructors
         /// <summary>
