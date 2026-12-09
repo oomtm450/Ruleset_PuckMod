@@ -1013,17 +1013,13 @@ namespace oomtm450PuckMod_Ruleset {
                         bool hasLastPlayerJumped = lastPlayerHit.PlayerBody.transform.position.y > ServerConfig.Penalty.JumpHeightMinimum + ArenaOffsetY;
                         bool hasCurrentPlayerJumped = playerBody.transform.position.y > ServerConfig.Penalty.JumpHeightMinimum + ArenaOffsetY;
 
-                        bool hasLastPlayerDived;
-                        if (!hasLastPlayerJumped && _dives.TryGetValue(lastPlayerHitSteamId, out DateTime lastPlayerHitDateTime) && lastPlayerHitDateTime > now)
-                            hasLastPlayerDived = true;
-                        else
-                            hasLastPlayerDived = false;
+                        // Is diving, regardless of the body height. Used so that a diving player can never be the victim of a hit.
+                        bool isLastPlayerDiving = _dives.TryGetValue(lastPlayerHitSteamId, out DateTime lastPlayerHitDateTime) && lastPlayerHitDateTime > now;
+                        bool isCurrentPlayerDiving = _dives.TryGetValue(currentPlayerSteamId, out DateTime otherPlayerHitDateTime) && otherPlayerHitDateTime > now;
 
-                        bool hasOtherPlayerDived;
-                        if (!hasCurrentPlayerJumped && _dives.TryGetValue(currentPlayerSteamId, out DateTime otherPlayerHitDateTime) && otherPlayerHitDateTime > now)
-                            hasOtherPlayerDived = true;
-                        else
-                            hasOtherPlayerDived = false;
+                        // Dived low (not jumped). Used to call tripping instead of interference.
+                        bool hasLastPlayerDived = !hasLastPlayerJumped && isLastPlayerDiving;
+                        bool hasOtherPlayerDived = !hasCurrentPlayerJumped && isCurrentPlayerDiving;
 
                         bool lastPlayerDidntTouchPuck = !_playersOnPuckTipIncludedTime.TryGetValue(lastPlayerHitSteamId, out var lastTouchTimePlayerHit) || (now - lastTouchTimePlayerHit.LastTouchTime).TotalMilliseconds > ServerConfig.Penalty.InterferenceMillisecondsThreshold;
                         bool currentPlayerDidntTouchPuck = !_playersOnPuckTipIncludedTime.TryGetValue(currentPlayerSteamId, out var lastTouchTimeOtherPlayerHit) || (now - lastTouchTimeOtherPlayerHit.LastTouchTime).TotalMilliseconds > ServerConfig.Penalty.InterferenceMillisecondsThreshold;
@@ -1051,7 +1047,7 @@ namespace oomtm450PuckMod_Ruleset {
                         else if (hasOtherPlayerDived)
                             _playersWasLastDivedIntoTime.AddOrUpdate(lastPlayerHitSteamId, (currentPlayerSteamId, now));
 
-                        if (hasLastPlayerBeenHit && hasLastPlayerDived)
+                        if (hasLastPlayerBeenHit && isLastPlayerDiving)
                             hasLastPlayerBeenHit = false;
 
                         if (playerBody.HasFallen || playerBody.HasSlipped || playerBody.IsSlipping || playerBody.IsSideways || playerBody.HasSlipped) {
@@ -1061,7 +1057,7 @@ namespace oomtm450PuckMod_Ruleset {
                         else if (hasLastPlayerDived)
                             _playersWasLastDivedIntoTime.AddOrUpdate(currentPlayerSteamId, (lastPlayerHitSteamId, now));
 
-                        if (hasOtherPlayerBeenHit && hasOtherPlayerDived)
+                        if (hasOtherPlayerBeenHit && isCurrentPlayerDiving)
                             hasOtherPlayerBeenHit = false;
 
                         if (hasLastPlayerBeenHit) {
