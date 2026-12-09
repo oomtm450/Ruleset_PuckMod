@@ -79,7 +79,7 @@ namespace oomtm450PuckMod_Ruleset {
         /// Call every frame on the server (from PhysicsManager_Update_Patch)
         /// </summary>
         internal static void RecordAll() {
-            foreach (Player player in PlayerManager.Instance.GetSpawnedPlayers()) {
+            foreach (Player player in Codebase.PlayerFunc.GetSpawnedPlayers()) {
                 if (!Codebase.PlayerFunc.IsPlayerPlaying(player) || !player.Stick || !player.PlayerBody)
                     continue;
 
@@ -230,7 +230,7 @@ namespace oomtm450PuckMod_Ruleset {
                     return Fail(result, "Player not playing");
 
                 if (attacker.Team == victimPlayer.Team)
-                    return Fail(result, $"Same team ({attacker.Username.Value} {victimPlayer.Username.Value})");
+                    return Fail(result, $"Same team ({attacker.Username} {victimPlayer.Username})");
 
                 if (Ruleset.ServerConfig.Penalty.SlashingFaceoffProtectionMilliseconds > Ruleset.GetMillisecondsSinceLastFaceoff() - ((Ruleset.FaceoffDuration + 1) * 1000))
                     return Fail(result, $"Faceoff was not {Ruleset.ServerConfig.Penalty.SlashingFaceoffProtectionMilliseconds} milliseconds ago or more");
@@ -244,8 +244,8 @@ namespace oomtm450PuckMod_Ruleset {
                 if (!victimPlayer.PlayerBody.IsUpright)
                     return Fail(result, "Victim is on the ground");
 
-                string attackerId = attacker.SteamId.Value.ToString();
-                string victimId = victimPlayer.SteamId.Value.ToString();
+                string attackerId = attacker.SteamId;
+                string victimId = victimPlayer.SteamId;
 
                 string contactKey = GetContactKey(attackerId, victimId);
                 RegisterContact(selfStick, c);
@@ -389,11 +389,11 @@ namespace oomtm450PuckMod_Ruleset {
 
         private static int CountPlayersNear(Vector3 point, float radius, string excludeSteamId1, string excludeSteamId2) {
             int count = 0;
-            foreach (Player p in PlayerManager.Instance.GetSpawnedPlayers()) {
+            foreach (Player p in Codebase.PlayerFunc.GetSpawnedPlayers()) {
                 if (!Codebase.PlayerFunc.IsPlayerPlaying(p))
                     continue;
 
-                string id = p.SteamId.Value.ToString();
+                string id = p.SteamId;
                 if (id == excludeSteamId1 || id == excludeSteamId2)
                     continue;
 
@@ -421,7 +421,7 @@ namespace oomtm450PuckMod_Ruleset {
                 if (!other || !other.Player)
                     return;
 
-                string key = GetContactKey(selfStick.Player.SteamId.Value.ToString(), other.Player.SteamId.Value.ToString());
+                string key = GetContactKey(selfStick.Player.SteamId, other.Player.SteamId);
                 float t = Time.time;
 
                 if (!_contacts.TryGetValue(key, out ContactSession s) || t - s.Last > CONTACT_GAP)

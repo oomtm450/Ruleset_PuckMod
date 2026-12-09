@@ -307,7 +307,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Int, maximum number of players per team where penalties don't count.
         /// </summary>
-        public int MaximumPenaltyImmunedPlayersCountPerTeam { get; set; } = 0; // TODO put 2
+        public int MaximumPenaltyImmunedPlayersCountPerTeam { get; set; } = 2;
 
         /// <summary>
         /// Bool, true if player interference is enabled.
@@ -432,7 +432,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Bool, true if slashing is enabled.
         /// </summary>
-        public bool Slashing { get; set; } = true;
+        public bool Slashing { get; set; } = false;
         /// <summary>
         /// Int, time in the box for a slashing penalty in milliseconds.
         /// </summary>
@@ -453,7 +453,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Bool, true if high stick penalty is enabled.
         /// </summary>
-        public bool HighStick { get; set; } = true;
+        public bool HighStick { get; set; } = false;
         /// <summary>
         /// Int, time in the box for a high stick penalty in milliseconds.
         /// </summary>
@@ -661,7 +661,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Bool, true if a goalie gets out of his crease cancels an icing for the other team.
         /// </summary>
-        public bool GoalieOutOfCreaseCancelsIcing { get; set; } = true;
+        public bool GoalieOutOfCreaseCancelsIcing { get; set; } = false;
 
         /// <summary>
         /// Bool, true if a skater camping behind his hashmarks cancels an icing for the other team.
@@ -743,7 +743,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Bool, true to make only jumping high stick a hand pass situation.
         /// </summary>
-        public bool HandPassWhileJumpingOnly { get; set; } = false;
+        public bool HandPassWhileJumpingOnly { get; set; } = true;
 
         #region Constructors
         /// <summary>
@@ -789,12 +789,17 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Int, number of milliseconds after a push on the goalie to be considered no goal.
         /// </summary>
-        public int PushNoGoalMilliseconds { get; set; } = 3350;
+        public int PushNoGoalMilliseconds { get; set; } = 2000;
+
+        /// <summary>
+        /// Int, number of milliseconds after the first push on the goalie where a goal still counts.
+        /// </summary>
+        public int PushGoalGraceMilliseconds { get; set; } = 250;
 
         /// <summary>
         /// Float, force threshold for a push on the goalie to be considered for goalie interference.
         /// </summary>
-        public float CollisionForceThreshold { get; set; } = 0.9675f;
+        public float CollisionForceThreshold { get; set; } = 1.05f;
 
         /// <summary>
         /// Int, number of milliseconds between each player push to be considered when finding blame for a goalie push.
@@ -804,7 +809,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Float, radius of a goalie. Make higher to augment the crease size for goalie interference calls.
         /// </summary>
-        public float GoalieRadius { get; set; } = 0.87f;
+        public float GoalieRadius { get; set; } = 0.84f;
 
         #region Constructors
         /// <summary>

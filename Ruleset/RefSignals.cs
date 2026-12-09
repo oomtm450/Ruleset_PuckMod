@@ -81,7 +81,7 @@ namespace oomtm450PuckMod_Ruleset {
 
                 DontDestroyOnLoad(gameObject);
 
-                string fullPath = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), IMAGES_FOLDER_PATH_1, IMAGES_FOLDER_PATH_2);
+                string fullPath = SystemFunc.GetModContentPath(IMAGES_FOLDER_PATH_1, IMAGES_FOLDER_PATH_2);
 
                 if (!Directory.Exists(fullPath)) {
                     Logging.LogError($"Images not found at: {fullPath}", Ruleset.ClientConfig);
