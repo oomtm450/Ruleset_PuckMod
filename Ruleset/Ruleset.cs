@@ -1046,17 +1046,23 @@ namespace oomtm450PuckMod_Ruleset {
 
                         if (lastPlayerHit.PlayerBody.HasFallen || lastPlayerHit.PlayerBody.HasSlipped || lastPlayerHit.PlayerBody.IsSlipping || lastPlayerHit.PlayerBody.IsSideways || lastPlayerHit.PlayerBody.HasSlipped) {
                             if (!_playersLastSlipDateTime.TryGetValue(lastPlayerHitSteamId, out DateTime lastPlayerHitSlipTime) || (now - lastPlayerHitSlipTime).TotalMilliseconds > ServerConfig.Penalty.InterferenceOnSamePlayerMillisecondsThreshold)
-                                hasLastPlayerBeenHit = !hasLastPlayerDived;
+                                hasLastPlayerBeenHit = true;
                         }
                         else if (hasOtherPlayerDived)
                             _playersWasLastDivedIntoTime.AddOrUpdate(lastPlayerHitSteamId, (currentPlayerSteamId, now));
 
+                        if (hasLastPlayerBeenHit && hasLastPlayerDived)
+                            hasLastPlayerBeenHit = false;
+
                         if (playerBody.HasFallen || playerBody.HasSlipped || playerBody.IsSlipping || playerBody.IsSideways || playerBody.HasSlipped) {
                             if (!_playersLastSlipDateTime.TryGetValue(currentPlayerSteamId, out DateTime otherPlayerHitSlipTime) || (now - otherPlayerHitSlipTime).TotalMilliseconds > ServerConfig.Penalty.InterferenceOnSamePlayerMillisecondsThreshold)
-                                hasOtherPlayerBeenHit = !hasOtherPlayerDived;
+                                hasOtherPlayerBeenHit = true;
                         }
                         else if (hasLastPlayerDived)
                             _playersWasLastDivedIntoTime.AddOrUpdate(currentPlayerSteamId, (lastPlayerHitSteamId, now));
+
+                        if (hasOtherPlayerBeenHit && hasOtherPlayerDived)
+                            hasOtherPlayerBeenHit = false;
 
                         if (hasLastPlayerBeenHit) {
                             if (hasOtherPlayerDived)
