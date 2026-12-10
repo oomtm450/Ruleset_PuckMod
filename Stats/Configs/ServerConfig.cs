@@ -104,54 +104,6 @@ namespace oomtm450PuckMod_Stats.Configs {
 
         #region Methods/Functions
         /// <summary>
-        /// Method that updates this config with the new default values, if the old default values were used.
-        /// </summary>
-        /// <param name="oldConfig">ISubConfig, config with old values.</param>
-        public void UpdateDefaultValues(ISubConfig oldConfig) {
-            if (!(oldConfig is OldServerConfig))
-                throw new ArgumentException($"oldConfig has to be typeof {nameof(OldServerConfig)}.", nameof(oldConfig));
-
-            OldServerConfig _oldConfig = oldConfig as OldServerConfig;
-            ServerConfig newConfig = new ServerConfig();
-
-            //if (LogInfo == _oldConfig.LogInfo)
-            //LogInfo = newConfig.LogInfo;
-
-            if (GoalieRadius == _oldConfig.GoalieRadius)
-                GoalieRadius = newConfig.GoalieRadius;
-
-            if (GoalieSaveCreaseSystemZDelta == _oldConfig.GoalieSaveCreaseSystemZDelta)
-                GoalieSaveCreaseSystemZDelta = newConfig.GoalieSaveCreaseSystemZDelta;
-
-            if (SaveEOGJSON == _oldConfig.SaveEOGJSON)
-                SaveEOGJSON = newConfig.SaveEOGJSON;
-
-            if (MaxTippedMilliseconds == _oldConfig.MaxTippedMilliseconds)
-                MaxTippedMilliseconds = newConfig.MaxTippedMilliseconds;
-
-            if (PuckSpeedTippingRatio == _oldConfig.PuckSpeedTippingRatio)
-                PuckSpeedTippingRatio = newConfig.PuckSpeedTippingRatio;
-
-            if (MinPossessionMilliseconds == _oldConfig.MinPossessionMilliseconds)
-                MinPossessionMilliseconds = newConfig.MinPossessionMilliseconds;
-
-            if (MaxPossessionMilliseconds == _oldConfig.MaxPossessionMilliseconds)
-                MaxPossessionMilliseconds = newConfig.MaxPossessionMilliseconds;
-
-            if (TurnoverThresholdMilliseconds == _oldConfig.TurnoverThresholdMilliseconds)
-                TurnoverThresholdMilliseconds = newConfig.TurnoverThresholdMilliseconds;
-
-            if (PostThresholdMilliseconds == _oldConfig.PostThresholdMilliseconds)
-                PostThresholdMilliseconds = newConfig.PostThresholdMilliseconds;
-
-            if (LogStats == _oldConfig.LogStats)
-                LogStats = newConfig.LogStats;
-
-            if (PuckIceContactHeight == _oldConfig.PuckIceContactHeight)
-                PuckIceContactHeight = newConfig.PuckIceContactHeight;
-        }
-
-        /// <summary>
         /// Function that serialize the config object.
         /// </summary>
         /// <returns>String, serialized config.</returns>
@@ -185,8 +137,6 @@ namespace oomtm450PuckMod_Stats.Configs {
                     config = SetConfig(configFileContent);
                     Logging.Log($"Server config read.", config, true);
                 }
-
-                config.UpdateDefaultValues(new OldServerConfig());
 
                 try {
                     File.WriteAllText(CONFIG_PATH, config.ToString());

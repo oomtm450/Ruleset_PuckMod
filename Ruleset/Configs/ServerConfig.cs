@@ -157,19 +157,6 @@ namespace oomtm450PuckMod_Ruleset.Configs {
 
         #region Methods/Functions
         /// <summary>
-        /// Method that updates this config with the new default values, if the old default values were used.
-        /// </summary>
-        /// <param name="oldConfig">ISubConfig, config with old values.</param>
-        public void UpdateDefaultValues(ISubConfig oldConfig) {
-            if (!(oldConfig is OldServerConfig))
-                throw new ArgumentException($"oldConfig has to be typeof {nameof(OldServerConfig)}.", nameof(oldConfig));
-
-            ConfigUpdater.UpdateDefaults(this, oldConfig, new ServerConfig(), new List<string> {
-                nameof(IConfig.LogInfo),
-            });
-        }
-
-        /// <summary>
         /// Function that serialize the config object.
         /// </summary>
         /// <returns>String, serialized config.</returns>
@@ -203,8 +190,6 @@ namespace oomtm450PuckMod_Ruleset.Configs {
                     config = SetConfig(configFileContent);
                     Logging.Log($"Server config read.", config, true);
                 }
-
-                config.UpdateDefaultValues(new OldServerConfig());
 
                 try {
                     File.WriteAllText(CONFIG_PATH, config.ToString());
@@ -492,17 +477,6 @@ namespace oomtm450PuckMod_Ruleset.Configs {
             ConfigUpdater.CopyProperties(penaltyConfig, this);
         }
         #endregion
-
-        /// <summary>
-        /// Method that updates this config with the new default values, if the old default values were used.
-        /// </summary>
-        /// <param name="oldConfig">ISubConfig, config with old values.</param>
-        public void UpdateDefaultValues(ISubConfig oldConfig) {
-            if (!(oldConfig is OldPenaltyConfig))
-                throw new ArgumentException($"oldConfig has to be typeof {nameof(OldPenaltyConfig)}.", nameof(oldConfig));
-
-            ConfigUpdater.UpdateDefaults(this, oldConfig, new PenaltyConfig());
-        }
     }
 
     /// <summary>
@@ -548,17 +522,6 @@ namespace oomtm450PuckMod_Ruleset.Configs {
             ConfigUpdater.CopyProperties(offsideConfig, this);
         }
         #endregion
-
-        /// <summary>
-        /// Method that updates this config with the new default values, if the old default values were used.
-        /// </summary>
-        /// <param name="oldConfig">ISubConfig, config with old values.</param>
-        public void UpdateDefaultValues(ISubConfig oldConfig) {
-            if (!(oldConfig is OldOffsideConfig))
-                throw new ArgumentException($"oldConfig has to be typeof {nameof(OldOffsideConfig)}.", nameof(oldConfig));
-
-            ConfigUpdater.UpdateDefaults(this, oldConfig, new OffsideConfig());
-        }
     }
 
     /// <summary>
@@ -683,17 +646,6 @@ namespace oomtm450PuckMod_Ruleset.Configs {
             ConfigUpdater.CopyProperties(icingConfig, this);
         }
         #endregion
-
-        /// <summary>
-        /// Method that updates this config with the new default values, if the old default values were used.
-        /// </summary>
-        /// <param name="oldConfig">ISubConfig, config with old values.</param>
-        public void UpdateDefaultValues(ISubConfig oldConfig) {
-            if (!(oldConfig is OldIcingConfig))
-                throw new ArgumentException($"oldConfig has to be typeof {nameof(OldIcingConfig)}.", nameof(oldConfig));
-
-            ConfigUpdater.UpdateDefaults(this, oldConfig, new IcingConfig());
-        }
     }
 
     /// <summary>
@@ -759,17 +711,6 @@ namespace oomtm450PuckMod_Ruleset.Configs {
             ConfigUpdater.CopyProperties(highStickConfig, this);
         }
         #endregion
-
-        /// <summary>
-        /// Method that updates this config with the new default values, if the old default values were used.
-        /// </summary>
-        /// <param name="oldConfig">ISubConfig, config with old values.</param>
-        public void UpdateDefaultValues(ISubConfig oldConfig) {
-            if (!(oldConfig is OldHighStickConfig))
-                throw new ArgumentException($"oldConfig has to be typeof {nameof(OldHighStickConfig)}.", nameof(oldConfig));
-
-            ConfigUpdater.UpdateDefaults(this, oldConfig, new HighStickConfig());
-        }
     }
 
     /// <summary>
@@ -825,17 +766,6 @@ namespace oomtm450PuckMod_Ruleset.Configs {
             ConfigUpdater.CopyProperties(gIntConfig, this);
         }
         #endregion
-
-        /// <summary>
-        /// Method that updates this config with the new default values, if the old default values were used.
-        /// </summary>
-        /// <param name="oldConfig">ISubConfig, config with old values.</param>
-        public void UpdateDefaultValues(ISubConfig oldConfig) {
-            if (!(oldConfig is OldGIntConfig))
-                throw new ArgumentException($"oldConfig has to be typeof {nameof(OldGIntConfig)}.", nameof(oldConfig));
-
-            ConfigUpdater.UpdateDefaults(this, oldConfig, new GIntConfig());
-        }
     }
 
     /// <summary>
@@ -940,70 +870,9 @@ namespace oomtm450PuckMod_Ruleset.Configs {
             ConfigUpdater.CopyProperties(faceoffConfig, this);
         }
         #endregion
-
-        /// <summary>
-        /// Method that updates this config with the new default values, if the old default values were used.
-        /// </summary>
-        /// <param name="oldConfig">ISubConfig, config with old values.</param>
-        public void UpdateDefaultValues(ISubConfig oldConfig) {
-            if (!(oldConfig is OldFaceoffConfig))
-                throw new ArgumentException($"{nameof(oldConfig)} has to be typeof {nameof(OldFaceoffConfig)}.", nameof(oldConfig));
-
-            ConfigUpdater.UpdateDefaults(this, oldConfig, new FaceoffConfig());
-        }
     }
 
     internal static class ConfigUpdater {
-        /// <summary>
-        /// For every property of the current config that also exists (same name and type) in the old config:
-        /// if the current value equals the old default, replace it with the new default.
-        /// Sub-configs (ISubConfig) are recursed into.
-        /// </summary>
-        internal static void UpdateDefaults(object current, object oldDefaults, object newDefaults, List<string> propertiesToSkip = null) {
-            foreach (PropertyInfo prop in current.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)) {
-                if (!prop.CanRead || !prop.CanWrite && !IsSubConfig(prop))
-                    continue;
-
-                // Skip [JsonIgnore]-style/non-config properties if needed.
-                PropertyInfo oldProp = oldDefaults.GetType().GetProperty(prop.Name, BindingFlags.Public | BindingFlags.Instance);
-                if (oldProp == null || oldProp.PropertyType != prop.PropertyType)
-                    continue; // Property didn't exist in the old config (new property): keep as is.
-
-                if (propertiesToSkip != null) {
-                    foreach (string property in propertiesToSkip) {
-                        if (prop.Name == property)
-                            continue;
-                    }
-                }
-
-                object currentValue = prop.GetValue(current);
-                object oldValue = oldProp.GetValue(oldDefaults);
-                object newValue = prop.GetValue(newDefaults);
-
-                // Nested config: recurse (works even with get-only properties).
-                if (currentValue is Codebase.Configs.ISubConfig && oldValue != null && newValue != null) {
-                    UpdateDefaults(currentValue, oldValue, newValue);
-                    continue;
-                }
-
-                if (!prop.CanWrite)
-                    continue;
-
-                // Dictionaries: compare per key (replaces your MaxPossibleTime loop).
-                if (currentValue is IDictionary currentDict && oldValue is IDictionary oldDict && newValue is IDictionary newDict) {
-                    foreach (object key in currentDict.Keys.Cast<object>().ToList()) {
-                        if (oldDict.Contains(key) && newDict.Contains(key) && Equals(currentDict[key], oldDict[key]))
-                            currentDict[key] = newDict[key];
-                    }
-                    continue;
-                }
-
-                if (Equals(currentValue, oldValue))
-                    prop.SetValue(current, newValue);
-            }
-        }
-
-        private static bool IsSubConfig(PropertyInfo prop) => typeof(Codebase.Configs.ISubConfig).IsAssignableFrom(prop.PropertyType);
 
         internal static void CopyProperties(object source, object target) {
             foreach (PropertyInfo prop in source.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)) {
@@ -1015,7 +884,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
                     // Shallow clone dictionaries.
                     value = Activator.CreateInstance(value.GetType(), dict);
                 }
-                else if (value is Codebase.Configs.ISubConfig) {
+                else if (value is ISubConfig) {
                     object clone = Activator.CreateInstance(value.GetType());
                     CopyProperties(value, clone);
                     value = clone;
