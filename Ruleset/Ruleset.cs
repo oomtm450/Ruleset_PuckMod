@@ -678,6 +678,9 @@ namespace oomtm450PuckMod_Ruleset {
                         _isHighStickActive[otherTeam] = new HighStickObject();
                         WarnHighStick(false, otherTeam);
                     }
+
+                    // Icing logic.
+                    IcingLogicOnStickTouch(stick.Player);
                 }
                 catch (Exception ex) {
                     Logging.LogError($"Error in {nameof(Puck_OnCollisionEnter_Patch)} Postfix().\n{ex}", ServerConfig);
@@ -807,22 +810,7 @@ namespace oomtm450PuckMod_Ruleset {
                     }
 
                     // Icing logic.
-                    if (IsIcing(otherTeam)) {
-                        if (!isGoalie) {
-                            CallIcing(otherTeam);
-                            ResetIcings();
-                        }
-                        else {
-                            WarnIcing(false, otherTeam);
-                            ResetIcings(true);
-                        }
-                    }
-                    else if (IsIcing(stick.Player.Team)) {
-                        WarnIcing(false, stick.Player.Team);
-                        ResetIcings(true);
-                    }
-                    else
-                        ResetIcings();
+                    IcingLogicOnStickTouch(stick.Player);
                 }
                 catch (Exception ex) {
                     Logging.LogError($"Error in {nameof(Puck_OnCollisionStay_Patch)} Postfix().\n{ex}", ServerConfig);
@@ -3199,6 +3187,32 @@ namespace oomtm450PuckMod_Ruleset {
         private static void ResetIcings(bool removeIsActive = false) {
             foreach (PlayerTeam key in new List<PlayerTeam>(_isIcingPossible.Keys))
                 ResetIcing(key, removeIsActive);
+        }
+
+        /// <summary>
+        /// Method that applies the icing logic when a stick touches the puck.
+        /// Runs for every type of touch (tip, possession or normal touch) : a defending skater calls an active icing, a defending goalie waives it,
+        /// the icing team cancels it, then the icings are reset.
+        /// </summary>
+        /// <param name="player">Player, owner of the stick that touched the puck.</param>
+        private static void IcingLogicOnStickTouch(Player player) {
+            PlayerTeam otherTeam = TeamFunc.GetOtherTeam(player.Team);
+            if (IsIcing(otherTeam)) {
+                if (!Codebase.PlayerFunc.IsGoalie(player)) {
+                    CallIcing(otherTeam);
+                    ResetIcings();
+                }
+                else {
+                    WarnIcing(false, otherTeam);
+                    ResetIcings(true);
+                }
+            }
+            else if (IsIcing(player.Team)) {
+                WarnIcing(false, player.Team);
+                ResetIcings(true);
+            }
+            else
+                ResetIcings();
         }
 
         private static void ResetIcingCallback(object stateInfo) {
