@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.Audio;
 using UnityEngine.Networking;
+using UnityEngine.Rendering;
 using static oomtm450PuckMod_Sounds.SoundsSystem;
 
 namespace oomtm450PuckMod_Sounds {
@@ -46,6 +47,22 @@ namespace oomtm450PuckMod_Sounds {
         private readonly object _soundsLock = new object();
 
         private readonly LockDictionary<string, AudioClip> _pendingHornClips = new LockDictionary<string, AudioClip>();
+
+        /// <summary>
+        /// Const string, key of the horn played at the blue goal (when red scores).
+        /// </summary>
+        internal const string BLUE_GOAL_HORN_KEY = "Blue Goal";
+
+        /// <summary>
+        /// Const string, key of the horn played at the red goal (when blue scores).
+        /// </summary>
+        internal const string RED_GOAL_HORN_KEY = "Red Goal";
+
+        private static AudioSource _blueGoalHornAudioSource = null;
+
+        private static AudioSource _redGoalHornAudioSource = null;
+
+        private static float _lastHornsAudioSourceSearchTime = float.MinValue;
         #endregion
 
         #region Properties
@@ -88,14 +105,14 @@ namespace oomtm450PuckMod_Sounds {
             if (clip == null)
                 return;
 
-            string targetGoalName = team == PlayerTeam.Blue ? "Red Goal" : "Blue Goal";
+            string targetGoalName = team == PlayerTeam.Blue ? RED_GOAL_HORN_KEY : BLUE_GOAL_HORN_KEY;
             _pendingHornClips.AddOrUpdate(targetGoalName, clip);
         }
 
-        internal bool TryApplyPendingHorn(AudioSource audioSource) {
-            if (_pendingHornClips.TryGetValue(audioSource.name, out AudioClip clip) && clip != null) {
+        internal bool TryApplyPendingHorn(AudioSource audioSource, string goalHornKey) {
+            if (_pendingHornClips.TryGetValue(goalHornKey, out AudioClip clip) && clip != null) {
                 audioSource.clip = clip;
-                _pendingHornClips.AddOrUpdate(audioSource.name, null);
+                _pendingHornClips.AddOrUpdate(goalHornKey, null);
                 return true;
             }
 
@@ -122,13 +139,7 @@ namespace oomtm450PuckMod_Sounds {
                 else // Windows path
                     splittedPath = path.Split('\\');
 
-                string rootPath = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
-                int lastIndexOf = rootPath.LastIndexOf('/');
-                if (lastIndexOf == -1)
-                    lastIndexOf = rootPath.LastIndexOf('\\');
-
-                rootPath = rootPath.Substring(0, lastIndexOf);
-                string fullPath = Path.Combine(Path.Combine(rootPath, splittedPath[splittedPath.Length - 2]), splittedPath.Last());
+                string fullPath = SystemFunc.ResolveModContentPath(path);
 
                 if (!Directory.Exists(fullPath)) {
                     Logging.LogError($"Sounds not found at: {fullPath}", Sounds.ClientConfig);
@@ -438,7 +449,8 @@ namespace oomtm450PuckMod_Sounds {
                 PowerplayMusicList.Add(clipName, weight);
         }
 
-        internal async Awaitable PlayAsync(string name, string type, float vol = float.MaxValue, float delay = 0, bool loop = false) {
+        internal async Awaitable PlayAsync(string name, string type, float vol = float.MaxValue, float delay = 0, bool loop = false, bool oneShot = false,
+            bool cancelPlaying = false) {
             await Awaitable.MainThreadAsync();
 
             if (string.IsNullOrEmpty(name))
@@ -484,34 +496,42 @@ namespace oomtm450PuckMod_Sounds {
                 AudioSource audioSource = soundObject.GetComponent<AudioSource>();
 
                 audioSource.loop = loop;
-
-                vol *= volModifier;
-                audioSource.volume = vol;
-
                 delay += delayModifier;
 
+                _currentAudioSource = audioSource;
+
+                if (vol == float.MaxValue)
+                    vol = 1f;
+
+                vol *= SettingsManager.GlobalVolume * volModifier;
+
                 if (type == Codebase.SoundsSystem.MUSIC || type == Codebase.SoundsSystem.GOAL_MUSIC) {
-                    audioSource.priority = 0;
                     _currentAudioSource = audioSource;
-                    if (vol != float.MaxValue)
-                        ChangeVolume(vol);
-                    else
-                        ChangeVolume(SettingsManager.GlobalVolume * SettingsManager.GameVolume * volModifier);
+
+                    audioSource.priority = 0;
                 }
                 else {
                     _currentAudioSource = null;
-                    audioSource.volume = SettingsManager.GlobalVolume * SettingsManager.GameVolume * volModifier;
+
+                    vol *= SettingsManager.GameVolume;
                 }
 
                 if (!audioSource.isPlaying) {
                     audioSource.clip = clip;
+                    audioSource.volume = vol;
                     if (delay <= 0)
                         audioSource.Play();
-                    else
+                    else if (!oneShot)
                         audioSource.PlayDelayed(delay);
+                    else
+                        audioSource.PlayOneShot(clip, vol);
                 }
-                else
-                    _ = ApplyPendingClipWhenIdleAsync(audioSource, clip, true, delay);
+                else {
+                    if (cancelPlaying)
+                        audioSource.Stop();
+
+                    _ = ApplyPendingClipWhenIdleAsync(audioSource, clip, true, delay, oneShot, vol);
+                }
             }
         }
 
@@ -563,11 +583,14 @@ namespace oomtm450PuckMod_Sounds {
             }, null);
         }
 
-        internal void ChangeVolume(float vol) {
+        internal void ChangeVolume(float vol, bool applyGlobalVolume = true) {
             if (_currentAudioSource == null)
                 return;
 
-            _currentAudioSource.volume = SettingsManager.GlobalVolume * vol;
+            if (applyGlobalVolume)
+                vol = SettingsManager.GlobalVolume * vol;
+
+            _currentAudioSource.volume = vol;
         }
 
         internal static void ChangeHornVolume(float hornVol, AudioSource hornAudioSource) {
@@ -575,8 +598,10 @@ namespace oomtm450PuckMod_Sounds {
         }
 
         internal static void ChangeHornsVolume(float hornVol, List<AudioSource> hornsAudioSource) {
-            foreach (AudioSource hornAudioSource in hornsAudioSource)
-                ChangeHornVolume(hornVol, hornAudioSource);
+            foreach (AudioSource hornAudioSource in hornsAudioSource) {
+                if (hornAudioSource)
+                    ChangeHornVolume(hornVol, hornAudioSource);
+            }
         }
 
         internal static string GetRandomSound(LockWeightedList<string> soundList, SoundType type = SoundType.None, int? seed = null) {
@@ -634,11 +659,11 @@ namespace oomtm450PuckMod_Sounds {
                 return;
 
             try {
-                _pendingHornClips.AddOrUpdate("Blue Goal", _audioClips.FirstOrDefault(x => x.name.Contains(Codebase.SoundsSystem.RED_GOAL_HORN)));
+                _pendingHornClips.AddOrUpdate(BLUE_GOAL_HORN_KEY, _audioClips.FirstOrDefault(x => x.name.Contains(Codebase.SoundsSystem.RED_GOAL_HORN)));
                 blueGoalAudioSource.maxDistance = 400f;
                 DEFAULT_HORN_VOLUME = blueGoalAudioSource.volume;
 
-                _pendingHornClips.AddOrUpdate("Red Goal", _audioClips.FirstOrDefault(x => x.name.Contains(Codebase.SoundsSystem.BLUE_GOAL_HORN)));
+                _pendingHornClips.AddOrUpdate(RED_GOAL_HORN_KEY, _audioClips.FirstOrDefault(x => x.name.Contains(Codebase.SoundsSystem.BLUE_GOAL_HORN)));
                 redGoalAudioSource.maxDistance = 400f;
 
                 ChangeHornsVolume(Sounds.ClientConfig.HornVolume, new List<AudioSource> { blueGoalAudioSource, redGoalAudioSource, });
@@ -648,38 +673,69 @@ namespace oomtm450PuckMod_Sounds {
             }
         }
 
+        /// <summary>
+        /// Function that returns the audio sources of the goal horns of the current level.
+        /// </summary>
+        /// <param name="errors">LockList of string, list where to add the errors, or null.</param>
+        /// <returns>(AudioSource, AudioSource), audio sources of the blue goal and red goal horns, or nulls if there is no level.</returns>
         internal static (AudioSource BlueGoalAudioSource, AudioSource RedGoalAudioSource) GetHornsAudioSource(LockList<string> errors = null) {
-            if (GameObject.Find("Changing Room"))
+            if (_blueGoalHornAudioSource && _redGoalHornAudioSource)
+                return (_blueGoalHornAudioSource, _redGoalHornAudioSource);
+
+            _blueGoalHornAudioSource = null;
+            _redGoalHornAudioSource = null;
+
+            // Searching for the level is costly, so don't do it more than once per second.
+            if (errors == null && Time.unscaledTime - _lastHornsAudioSourceSearchTime < 1f)
+                return (null, null);
+            _lastHornsAudioSourceSearchTime = Time.unscaledTime;
+
+            Level level = FindFirstObjectByType<Level>();
+            if (!level)
                 return (null, null);
 
-            GameObject levelGameObj = GameObject.Find("Level Default");
-            if (!levelGameObj) {
-                errors?.Add("Cant't find GameObject \"Level Default\" !");
+            try {
+                SynchronizedAudio blueGoalSound = SystemFunc.GetPrivateField<SynchronizedAudio>(typeof(Level), level, "blueGoalSound");
+                SynchronizedAudio redGoalSound = SystemFunc.GetPrivateField<SynchronizedAudio>(typeof(Level), level, "redGoalSound");
+
+                if (!blueGoalSound || !redGoalSound) {
+                    errors?.Add("Cant't find the goal sounds of the level !");
+                    return (null, null);
+                }
+
+                _blueGoalHornAudioSource = blueGoalSound.GetComponent<AudioSource>();
+                _redGoalHornAudioSource = redGoalSound.GetComponent<AudioSource>();
+            }
+            catch (Exception ex) {
+                errors?.Add($"Cant't find the goal sounds of the level !\n{ex}");
                 return (null, null);
             }
 
-            GameObject soundsGameObj = levelGameObj.transform.Find("Sounds").gameObject;
-
-            if (!soundsGameObj) {
-                errors?.Add("Cant't find GameObject \"Sounds\" !");
-                return (null, null);
+            if (!_blueGoalHornAudioSource || !_redGoalHornAudioSource) {
+                errors?.Add("Cant't find the AudioSource of the goal sounds of the level !");
+                _blueGoalHornAudioSource = null;
+                _redGoalHornAudioSource = null;
             }
 
-            GameObject blueGoalObj = soundsGameObj.transform.Find("Blue Goal").gameObject;
+            return (_blueGoalHornAudioSource, _redGoalHornAudioSource);
+        }
 
-            if (!blueGoalObj) {
-                errors?.Add("Cant't find GameObject \"Blue Goal\" !");
-                return (null, null);
-            }
+        /// <summary>
+        /// Function that returns the goal horn key of an audio source.
+        /// </summary>
+        /// <param name="audioSource">AudioSource, audio source to check.</param>
+        /// <returns>String, BLUE_GOAL_HORN_KEY, RED_GOAL_HORN_KEY, or null if the audio source is not a goal horn.</returns>
+        internal static string GetGoalHornKey(AudioSource audioSource) {
+            if (!audioSource)
+                return null;
 
-            GameObject redGoalObj = soundsGameObj.transform.Find("Red Goal").gameObject;
+            (AudioSource blueGoalAudioSource, AudioSource redGoalAudioSource) = GetHornsAudioSource();
+            if (blueGoalAudioSource && audioSource == blueGoalAudioSource)
+                return BLUE_GOAL_HORN_KEY;
+            if (redGoalAudioSource && audioSource == redGoalAudioSource)
+                return RED_GOAL_HORN_KEY;
 
-            if (!redGoalObj) {
-                errors?.Add("Cant't find GameObject \"Red Goal\" !");
-                return (null, null);
-            }
-
-            return (blueGoalObj.GetComponent<AudioSource>(), redGoalObj.GetComponent<AudioSource>());
+            return null;
         }
 
         internal static string FormatSoundStrForCommunication(string sound, string chosenClipName = "") {
@@ -690,20 +746,31 @@ namespace oomtm450PuckMod_Sounds {
             return sound;
         }
 
-        private async Awaitable ApplyPendingClipWhenIdleAsync(AudioSource audioSource, AudioClip clip, bool play = false, float delay = 0) {
+        private async Awaitable ApplyPendingClipWhenIdleAsync(AudioSource audioSource, AudioClip clip, bool play = false, float delay = 0, bool oneShot = false,
+            float vol = float.MaxValue) {
             while (audioSource != null && audioSource.isPlaying)
                 await Awaitable.NextFrameAsync();
 
             if (audioSource == null || clip == null)
                 return;
 
+            if (vol == float.MaxValue)
+                vol = SettingsManager.GlobalVolume;
+
             audioSource.clip = clip;
+            audioSource.volume = vol;
 
             if (play) {
                 if (delay <= 0)
                     audioSource.Play();
-                else
+                else if (!oneShot)
                     audioSource.PlayDelayed(delay);
+                else {
+                    if (vol == float.MaxValue)
+                        audioSource.PlayOneShot(clip);
+                    else
+                        audioSource.PlayOneShot(clip, vol);
+                }
             }
         }
 

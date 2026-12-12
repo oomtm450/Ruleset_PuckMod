@@ -9,7 +9,6 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
@@ -29,7 +28,7 @@ namespace oomtm450PuckMod_Ruleset {
         /// <summary>
         /// Const string, version of the mod.
         /// </summary>
-        private static readonly string MOD_VERSION = "1.1.0";
+        private static readonly string MOD_VERSION = "1.2.0DEV6";
 
         /// <summary>
         /// ReadOnlyCollection of string, last released versions of the mod.
@@ -52,6 +51,12 @@ namespace oomtm450PuckMod_Ruleset {
             "1.0.6b",
             "1.0.7",
             "1.0.8",
+            "1.1.0",
+            "1.2.0DEV", // TODO
+            "1.2.0DEV2",
+            "1.2.0DEV3",
+            "1.2.0DEV4",
+            "1.2.0DEV5",
         });
 
         /// <summary>
@@ -77,9 +82,27 @@ namespace oomtm450PuckMod_Ruleset {
             "pim",
         });
 
+        private const int HARDCODED_SEED = 450;
+
+        private const int OFFSIDE_PENDING_AUDIO_COUNT = 12;
+        private const int OFFSIDE_CANCELLED_AUDIO_COUNT = 12;
+
+        private const int ICING_PENDING_AUDIO_COUNT = 12;
+        private const int ICING_CANCELLED_AUDIO_COUNT = 18;
+
         internal const string REF_UI_DEFAULT_KEY = "F7";
 
         private static Dictionary<PlayerTeam, Dictionary<string, Quaternion>> POSITION_ROTATION_ON_FACEOFF = null;
+
+        /// <summary>
+        /// Bool, true if the error telling that the goal credits of the game were not found has been logged.
+        /// </summary>
+        private static bool _goalCreditsErrorLogged = false;
+
+        /// <summary>
+        /// Bool, true if the error telling that the barrier collider of the level was not found has been logged.
+        /// </summary>
+        private static bool _barrierColliderNotFoundLogged = false;
 
         private const string TOGGLE_HIGHSTICK_DATANAME = Constants.MOD_NAME + "togglehs";
         private const string TOGGLE_ICING_DATANAME = Constants.MOD_NAME + "toggleicing";
@@ -101,6 +124,8 @@ namespace oomtm450PuckMod_Ruleset {
         /// </summary>
         private static bool _harmonyPatched = false;
 
+        private static readonly System.Random _refSoundsRNG = new System.Random(HARDCODED_SEED); // TODO : Get a seed from the server to have same ref sounds.
+
         /// <summary>
         /// Bool, true if glass barriers have been lowered.
         /// </summary>
@@ -109,7 +134,7 @@ namespace oomtm450PuckMod_Ruleset {
         /// <summary>
         /// Int, duration of a faceoff.
         /// </summary>
-        private static int _faceoffDuration = 3;
+        internal static int FaceoffDuration { get; set; } = 3;
 
         /// <summary>
         /// Int, duration of a period.
@@ -190,6 +215,15 @@ namespace oomtm450PuckMod_Ruleset {
         };
 
         private static readonly LockDictionary<PlayerTeam, Stopwatch> _goalieIntTimer = new LockDictionary<PlayerTeam, Stopwatch> {
+            { PlayerTeam.Blue, null },
+            { PlayerTeam.Red, null },
+        };
+
+        /// <summary>
+        /// LockDictionary of PlayerTeam and Stopwatch, time since the first push of the current goalie interference window.
+        /// Used so that a goal scored right after the first push still counts (ServerConfig.GInt.PushGoalGraceMilliseconds).
+        /// </summary>
+        private static readonly LockDictionary<PlayerTeam, Stopwatch> _goalieIntFirstPushTimer = new LockDictionary<PlayerTeam, Stopwatch> {
             { PlayerTeam.Blue, null },
             { PlayerTeam.Red, null },
         };
@@ -334,7 +368,7 @@ namespace oomtm450PuckMod_Ruleset {
             { PlayerTeam.Red, 0 },
         };
 
-        private static readonly LockList<FaceoffState> _faceoffs = new LockList<FaceoffState>();
+        internal static LockList<FaceoffState> Faceoffs { get; } = new LockList<FaceoffState>();
 
         private static readonly LockDictionary<PlayerTeam, LockList<FaceoffState>> _goals = new LockDictionary<PlayerTeam, LockList<FaceoffState>> {
             { PlayerTeam.Blue, new LockList<FaceoffState>() },
@@ -393,6 +427,11 @@ namespace oomtm450PuckMod_Ruleset {
         private static bool _serverHasResponded = false;
 
         /// <summary>
+        /// LockList of string, client-side list of the SteamId of the players that have a penalty (pending or being served), as sent by the server.
+        /// </summary>
+        private static readonly LockList<string> _clientPenalizedPlayersSteamId = new LockList<string>();
+
+        /// <summary>
         /// Bool, true if the client asked to be warned because of versionning problems.
         /// </summary>
         private static bool _askForModOutOfDateWarning = false;
@@ -441,7 +480,7 @@ namespace oomtm450PuckMod_Ruleset {
                     _nextFaceoffSpot = value;
 
                     try {
-                        EventManager.TriggerEvent(Codebase.Constants.RULESET_MOD_NAME, new Dictionary<string, object> { { Codebase.Constants.NEXT_FACEOFF, _nextFaceoffSpot.ToString() } });
+                        ModEvents.TriggerEvent(Codebase.Constants.RULESET_MOD_NAME, new Dictionary<string, object> { { Codebase.Constants.NEXT_FACEOFF, _nextFaceoffSpot.ToString() } });
                         if (!NetworkCommunication.GetDataNamesToIgnore().Contains(Codebase.Constants.NEXT_FACEOFF))
                             Logging.Log($"Sent data \"{Codebase.Constants.NEXT_FACEOFF}\" to {Codebase.Constants.RULESET_MOD_NAME}.", ServerConfig);
                     }
@@ -457,7 +496,7 @@ namespace oomtm450PuckMod_Ruleset {
             set {
                 _paused = value;
                 try {
-                    EventManager.TriggerEvent(Codebase.Constants.RULESET_MOD_NAME, new Dictionary<string, object> { { Codebase.Constants.PAUSE, _paused.ToString() } });
+                    ModEvents.TriggerEvent(Codebase.Constants.RULESET_MOD_NAME, new Dictionary<string, object> { { Codebase.Constants.PAUSE, _paused.ToString() } });
                     if (!NetworkCommunication.GetDataNamesToIgnore().Contains(Codebase.Constants.PAUSE))
                         Logging.Log($"Sent data \"{Codebase.Constants.PAUSE}\" to {Codebase.Constants.RULESET_MOD_NAME}.", ServerConfig);
                 }
@@ -472,7 +511,7 @@ namespace oomtm450PuckMod_Ruleset {
             set {
                 _changedPhase = value;
                 try {
-                    EventManager.TriggerEvent(Codebase.Constants.RULESET_MOD_NAME, new Dictionary<string, object> { { Codebase.Constants.CHANGED_PHASE, _changedPhase.ToString() } });
+                    ModEvents.TriggerEvent(Codebase.Constants.RULESET_MOD_NAME, new Dictionary<string, object> { { Codebase.Constants.CHANGED_PHASE, _changedPhase.ToString() } });
                     if (!NetworkCommunication.GetDataNamesToIgnore().Contains(Codebase.Constants.CHANGED_PHASE))
                         Logging.Log($"Sent data \"{Codebase.Constants.CHANGED_PHASE}\" to {Codebase.Constants.RULESET_MOD_NAME}.", ServerConfig);
                 }
@@ -523,7 +562,7 @@ namespace oomtm450PuckMod_Ruleset {
             [HarmonyPostfix]
             public static void Postfix(Puck __instance, Collision collision) {
                 // If this is not the server or game is not started, do not use the patch.
-                if (!ServerFunc.IsDedicatedServer() || _paused || GameManager.Instance.Phase != GamePhase.Play || !Logic)
+                if (!ServerFunc.IsDedicatedServer() || _paused || Managers.Game.Phase != GamePhase.Play || !Logic)
                     return;
 
                 try {
@@ -539,27 +578,29 @@ namespace oomtm450PuckMod_Ruleset {
                         _puckZoneLastTouched = _puckZone;
 
                         PlayerTeam playerOtherTeam = TeamFunc.GetOtherTeam(playerBody.Player.Team);
-                        if (IsIcingPossible(__instance, playerOtherTeam)) {
-                            if (IsIcing(playerOtherTeam))
-                                WarnIcing(false, playerOtherTeam);
-                            ResetIcings();
+                        if (IsIcing(playerOtherTeam)) {
+                            WarnIcing(false, playerOtherTeam);
+                            ResetIcings(true);
                         }
-                        else if (IsIcingPossible(__instance, playerBody.Player.Team)) {
-                            if (_playersZone.TryGetValue(playerBody.Player.SteamId.Value.ToString(), out var playerZone)) {
+                        else if (IsIcingPossible(__instance, playerOtherTeam))
+                            ResetIcings();
+                        else if (IsIcing(playerBody.Player.Team)) {
+                            if (_playersZone.TryGetValue(playerBody.Player.SteamId, out var playerZone)) {
                                 if (ZoneFunc.GetTeamZones(playerOtherTeam, true).Any(x => x == playerZone.Zone)) {
-                                    if (IsIcing(playerBody.Player.Team))
-                                        WarnIcing(false, playerBody.Player.Team);
+                                    WarnIcing(false, playerBody.Player.Team);
                                 }
                             }
-                            ResetIcings();
+                            ResetIcings(true);
                         }
+                        else if (IsIcingPossible(__instance, playerBody.Player.Team))
+                            ResetIcings();
                         return;
                     }
 
                     if (!stick.Player)
                         return;
 
-                    string currentPlayerSteamId = stick.Player.SteamId.Value.ToString();
+                    string currentPlayerSteamId = stick.Player.SteamId;
                     if (string.IsNullOrEmpty(currentPlayerSteamId))
                         return;
 
@@ -569,7 +610,7 @@ namespace oomtm450PuckMod_Ruleset {
 
                     _lastPuckSpeedOnCollisionEnter = __instance.Speed;
 
-                    //Logging.Log($"Puck was hit by \"{stick.Player.SteamId.Value} {stick.Player.Username.Value}\" (enter)!", ServerConfig);
+                    //Logging.Log($"Puck was hit by \"{stick.Player.SteamId} {stick.Player.Username}\" (enter)!", ServerConfig);
 
                     // Start tipped timer.
                     if (!_playersCurrentPuckTouch.TryGetValue(currentPlayerSteamId, out Stopwatch watch)) {
@@ -587,7 +628,7 @@ namespace oomtm450PuckMod_Ruleset {
                     }
                     else if (lastTimeCollisionExitWatch.ElapsedMilliseconds > ServerConfig.MaxPossessionMilliseconds || (!string.IsNullOrEmpty(lastPlayerOnPuckSteamId) && lastPlayerOnPuckSteamId != currentPlayerSteamId)) {
                         //if (lastPlayerOnPuckTipIncludedSteamId == currentPlayerSteamId || string.IsNullOrEmpty(lastPlayerOnPuckTipIncludedSteamId))
-                        //Logging.Log($"{stick.Player.Username.Value} had the puck for {((double)(watch.ElapsedMilliseconds - lastTimeCollisionExitWatch.ElapsedMilliseconds)) / 1000d} seconds.", ServerConfig);
+                        //Logging.Log($"{stick.Player.Username} had the puck for {((double)(watch.ElapsedMilliseconds - lastTimeCollisionExitWatch.ElapsedMilliseconds)) / 1000d} seconds.", ServerConfig);
                         watch.Restart();
 
                         if (!string.IsNullOrEmpty(lastPlayerOnPuckSteamId) && lastPlayerOnPuckSteamId != currentPlayerSteamId) {
@@ -600,7 +641,7 @@ namespace oomtm450PuckMod_Ruleset {
 
                     // High stick logic.
                     if (IsHighStick(stick.Player.Team)) {
-                        Puck puck = PuckManager.Instance.GetPuck();
+                        Puck puck = PuckRegistry.GetPuck();
                         if (puck && puck.Rigidbody.transform.position.y < PuckRadius + ArenaOffsetY) {
                             if (_isHighStickActive[stick.Player.Team].HandPass && _isHighStickActive[stick.Player.Team].PlayerSteamId == currentPlayerSteamId) {
                                 _isHighStickActive[stick.Player.Team] = new HighStickObject();
@@ -616,7 +657,7 @@ namespace oomtm450PuckMod_Ruleset {
                     }
 
                     if (_isHighStickActive[stick.Player.Team].IsActive && !_isHighStickActive[stick.Player.Team].AboveShoulders) {
-                        Puck puck = PuckManager.Instance.GetPuck();
+                        Puck puck = PuckRegistry.GetPuck();
                         if (puck && puck.Rigidbody.transform.position.y < (ServerConfig.HighStick.MaxHeightNoGoal * _puckScaleYHalf) + ArenaOffsetY) {
                             _isHighStickActive[stick.Player.Team] = new HighStickObject();
                             WarnHighStick(false, stick.Player.Team);
@@ -626,7 +667,7 @@ namespace oomtm450PuckMod_Ruleset {
                     PlayerTeam otherTeam = TeamFunc.GetOtherTeam(stick.Player.Team);
 
                     if (_isHighStickActive[otherTeam].IsActive) {
-                        Puck puck = PuckManager.Instance.GetPuck();
+                        Puck puck = PuckRegistry.GetPuck();
                         if (puck && puck.Rigidbody.transform.position.y < (ServerConfig.HighStick.MaxHeightNoGoal * _puckScaleYHalf) + ArenaOffsetY) {
                             _isHighStickActive[otherTeam] = new HighStickObject();
                             WarnHighStick(false, otherTeam);
@@ -637,6 +678,9 @@ namespace oomtm450PuckMod_Ruleset {
                         _isHighStickActive[otherTeam] = new HighStickObject();
                         WarnHighStick(false, otherTeam);
                     }
+
+                    // Icing logic.
+                    IcingLogicOnStickTouch(stick.Player);
                 }
                 catch (Exception ex) {
                     Logging.LogError($"Error in {nameof(Puck_OnCollisionEnter_Patch)} Postfix().\n{ex}", ServerConfig);
@@ -653,7 +697,7 @@ namespace oomtm450PuckMod_Ruleset {
             public static void Postfix(Puck __instance, Collision collision) {
                 try {
                     // If this is not the server or game is not started, do not use the patch.
-                    if (!ServerFunc.IsDedicatedServer() || Paused || GameManager.Instance.Phase != GamePhase.Play || !Logic)
+                    if (!ServerFunc.IsDedicatedServer() || Paused || Managers.Game.Phase != GamePhase.Play || !Logic)
                         return;
 
                     DateTime now = DateTime.UtcNow;
@@ -666,7 +710,7 @@ namespace oomtm450PuckMod_Ruleset {
                         if (!playerBody || !playerBody.Player || playerBody.Player.Team == PlayerTeam.None)
                             return;
 
-                        string playerBodySteamId = playerBody.Player.SteamId.Value.ToString();
+                        string playerBodySteamId = playerBody.Player.SteamId;
 
                         _lastPlayerOnPuckTeamTipIncluded = playerBody.Player.Team;
                         _lastPlayerOnPuckTipIncludedSteamId[playerBody.Player.Team] = playerBodySteamId;
@@ -678,12 +722,12 @@ namespace oomtm450PuckMod_Ruleset {
 
                     _puckZoneLastTouched = _puckZone;
 
-                    string currentPlayerSteamId = stick.Player.SteamId.Value.ToString();
+                    string currentPlayerSteamId = stick.Player.SteamId;
 
                     if (string.IsNullOrEmpty(currentPlayerSteamId))
                         return;
 
-                    bool playerHasPossession = Codebase.PlayerFunc.GetPlayerSteamIdInPossession(ServerConfig.MinPossessionMilliseconds, ServerConfig.MaxPossessionMilliseconds, _playersCurrentPuckTouch, _lastTimeOnCollisionStayOrExitWasCalled, false) == currentPlayerSteamId;
+                    bool playerHasPossession = GetPuckCarrierSteamId(false) == currentPlayerSteamId;
 
                     if (!_lastTimeOnCollisionStayOrExitWasCalled.TryGetValue(currentPlayerSteamId, out Stopwatch lastTimeCollisionWatch)) {
                         lastTimeCollisionWatch = new Stopwatch();
@@ -737,7 +781,7 @@ namespace oomtm450PuckMod_Ruleset {
                         float blueLineOtherTeamMiddleCoordinate = (float)ZoneFunc.GetMiddleZCoordinateOfIceElement(ZoneFunc.GetBlueLineForTeam(otherTeam));
 
                         int count = 0;
-                        foreach (var player in PlayerManager.Instance.GetSpawnedPlayersByTeam(stick.Player.Team)) {
+                        foreach (var player in Codebase.PlayerFunc.GetSpawnedPlayersByTeam(stick.Player.Team)) {
                             try {
                                 if (!Codebase.PlayerFunc.IsPlayerPlaying(player))
                                     continue;
@@ -751,7 +795,7 @@ namespace oomtm450PuckMod_Ruleset {
                                 if (Math.Abs(player.PlayerBody.transform.position.z) - Math.Abs(blueLineOtherTeamMiddleCoordinate) < 2f * _arenaScaleZ) // TODO : Config.
                                     continue;
 
-                                if (_isOffside.TryGetValue(player.SteamId.Value.ToString(), out OffsideObject offside) && ++count > 0)
+                                if (_isOffside.TryGetValue(player.SteamId, out OffsideObject offside) && ++count > 0)
                                     break;
                             }
                             catch { }
@@ -766,16 +810,7 @@ namespace oomtm450PuckMod_Ruleset {
                     }
 
                     // Icing logic.
-                    if (IsIcing(otherTeam)) {
-                        if (!isGoalie)
-                            CallIcing(otherTeam);
-                        else
-                            WarnIcing(false, otherTeam);
-                    }
-                    else if (IsIcing(stick.Player.Team))
-                        WarnIcing(false, stick.Player.Team);
-
-                    ResetIcings();
+                    IcingLogicOnStickTouch(stick.Player);
                 }
                 catch (Exception ex) {
                     Logging.LogError($"Error in {nameof(Puck_OnCollisionStay_Patch)} Postfix().\n{ex}", ServerConfig);
@@ -792,7 +827,7 @@ namespace oomtm450PuckMod_Ruleset {
             public static void Postfix(Puck __instance, Collision collision) {
                 try {
                     // If this is not the server or game is not started, do not use the patch.
-                    if (!ServerFunc.IsDedicatedServer() || Paused || GameManager.Instance.Phase != GamePhase.Play || !Logic)
+                    if (!ServerFunc.IsDedicatedServer() || Paused || Managers.Game.Phase != GamePhase.Play || !Logic)
                         return;
 
                     DateTime now = DateTime.UtcNow;
@@ -808,11 +843,11 @@ namespace oomtm450PuckMod_Ruleset {
 
                     _puckZoneLastTouched = _puckZone;
 
-                    string currentPlayerSteamId = stick.Player.SteamId.Value.ToString();
+                    string currentPlayerSteamId = stick.Player.SteamId;
                     if (string.IsNullOrEmpty(currentPlayerSteamId))
                         return;
 
-                    bool playerHasPossession = Codebase.PlayerFunc.GetPlayerSteamIdInPossession(ServerConfig.MinPossessionMilliseconds, ServerConfig.MaxPossessionMilliseconds, _playersCurrentPuckTouch, _lastTimeOnCollisionStayOrExitWasCalled, false) == currentPlayerSteamId;
+                    bool playerHasPossession = GetPuckCarrierSteamId(false) == currentPlayerSteamId;
 
                     if (!_lastTimeOnCollisionStayOrExitWasCalled.TryGetValue(currentPlayerSteamId, out Stopwatch lastTimeCollisionWatch)) {
                         lastTimeCollisionWatch = new Stopwatch();
@@ -863,7 +898,7 @@ namespace oomtm450PuckMod_Ruleset {
                     if (IsHighStickEnabled(stick.Player.Team) && __instance && !isGoalie) {
                         bool isHandPass = false;
                         // If player has jumped, hand pass situation.
-                        if (IsHandPassEnabled(stick.Player.Team) && stick.Player.PlayerBody.transform.position.y > ServerConfig.Penalty.JumpHeightMinimum + ArenaOffsetY)
+                        if (IsHandPassEnabled(stick.Player.Team) && (!ServerConfig.HighStick.HandPassWhileJumpingOnly || stick.Player.PlayerBody.transform.position.y > ServerConfig.Penalty.JumpHeightMinimum + ArenaOffsetY))
                             isHandPass = true;
 
                         if (!playerHasPossession &&
@@ -873,14 +908,14 @@ namespace oomtm450PuckMod_Ruleset {
                                 _noHighStickFrames.Add(currentPlayerSteamId, noHighStickFrames);
                             }
 
-                            if (noHighStickFrames >= ServerManager.Instance.ServerConfig.tickRate / ServerConfig.HighStick.Delta) {
+                            if (noHighStickFrames >= Managers.Server.ServerConfig.tickRate / ServerConfig.HighStick.Delta) {
                                 _isHighStickActiveTimers.TryGetValue(stick.Player.Team, out Timer highStickTimer);
 
                                 highStickTimer.Change(ServerConfig.HighStick.MaxMilliseconds, Timeout.Infinite);
                                 if (!IsHighStick(stick.Player.Team)) {
                                     bool aboveShoulders = __instance.Rigidbody.transform.position.y > (ServerConfig.HighStick.MaxHeight * _puckScaleYHalf) + ArenaOffsetY;
                                     _isHighStickActive[stick.Player.Team] = new HighStickObject(stick.Player.Team, true, aboveShoulders, isHandPass,
-                                        stick.Player.SteamId.Value.ToString());
+                                        stick.Player.SteamId);
 
                                     _puckLastStateBeforeCall[Rule.HighStick] = (__instance.Rigidbody.transform.position, _puckZone);
 
@@ -907,7 +942,7 @@ namespace oomtm450PuckMod_Ruleset {
             [HarmonyPostfix]
             public static void Postfix(Collision collision) {
                 // If this is not the server or game is not started, do not use the patch.
-                if (!ServerFunc.IsDedicatedServer() || Paused || GameManager.Instance.Phase != GamePhase.Play || !Logic)
+                if (!ServerFunc.IsDedicatedServer() || Paused || Managers.Game.Phase != GamePhase.Play || !Logic)
                     return;
 
                 try {
@@ -919,9 +954,9 @@ namespace oomtm450PuckMod_Ruleset {
                     if (!playerBody || !playerBody.Player || !playerBody.Player.IsCharacterSpawned)
                         return;
 
-                    float force = Utils.GetCollisionForce(collision);
+                    float force = PhysicsUtils.GetCollisionForce(collision);
 
-                    string currentPlayerSteamId = playerBody.Player.SteamId.Value.ToString();
+                    string currentPlayerSteamId = playerBody.Player.SteamId;
 
                     if (_lastForceOnPlayer != force || string.IsNullOrEmpty(_lastForceOnPlayerPlayerSteamId)) {
                         _lastForceOnPlayer = force;
@@ -929,7 +964,7 @@ namespace oomtm450PuckMod_Ruleset {
                         return;
                     }
 
-                    Player lastPlayerHit = PlayerManager.Instance.GetPlayerBySteamId(_lastForceOnPlayerPlayerSteamId);
+                    Player lastPlayerHit = PlayerRegistry.GetPlayerBySteamId(_lastForceOnPlayerPlayerSteamId);
 
                     if (lastPlayerHit == null || !lastPlayerHit)
                         return;
@@ -961,19 +996,18 @@ namespace oomtm450PuckMod_Ruleset {
 
                         bool hasLastPlayerBeenHit = false, hasOtherPlayerBeenHit = false;
 
-                        string lastPlayerHitSteamId = lastPlayerHit.SteamId.Value.ToString();
+                        string lastPlayerHitSteamId = lastPlayerHit.SteamId;
 
-                        bool hasLastPlayerDived;
-                        if (_dives.TryGetValue(lastPlayerHitSteamId, out DateTime lastPlayerHitDateTime) && lastPlayerHitDateTime > now)
-                            hasLastPlayerDived = true;
-                        else
-                            hasLastPlayerDived = false;
+                        bool hasLastPlayerJumped = lastPlayerHit.PlayerBody.transform.position.y > ServerConfig.Penalty.JumpHeightMinimum + ArenaOffsetY;
+                        bool hasCurrentPlayerJumped = playerBody.transform.position.y > ServerConfig.Penalty.JumpHeightMinimum + ArenaOffsetY;
 
-                        bool hasOtherPlayerDived;
-                        if (_dives.TryGetValue(currentPlayerSteamId, out DateTime otherPlayerHitDateTime) && otherPlayerHitDateTime > now)
-                            hasOtherPlayerDived = true;
-                        else
-                            hasOtherPlayerDived = false;
+                        // Is diving, regardless of the body height. Used so that a diving player can never be the victim of a hit.
+                        bool isLastPlayerDiving = _dives.TryGetValue(lastPlayerHitSteamId, out DateTime lastPlayerHitDateTime) && lastPlayerHitDateTime > now;
+                        bool isCurrentPlayerDiving = _dives.TryGetValue(currentPlayerSteamId, out DateTime otherPlayerHitDateTime) && otherPlayerHitDateTime > now;
+
+                        // Dived low (not jumped). Used to call tripping instead of interference.
+                        bool hasLastPlayerDived = !hasLastPlayerJumped && isLastPlayerDiving;
+                        bool hasOtherPlayerDived = !hasCurrentPlayerJumped && isCurrentPlayerDiving;
 
                         bool lastPlayerDidntTouchPuck = !_playersOnPuckTipIncludedTime.TryGetValue(lastPlayerHitSteamId, out var lastTouchTimePlayerHit) || (now - lastTouchTimePlayerHit.LastTouchTime).TotalMilliseconds > ServerConfig.Penalty.InterferenceMillisecondsThreshold;
                         bool currentPlayerDidntTouchPuck = !_playersOnPuckTipIncludedTime.TryGetValue(currentPlayerSteamId, out var lastTouchTimeOtherPlayerHit) || (now - lastTouchTimeOtherPlayerHit.LastTouchTime).TotalMilliseconds > ServerConfig.Penalty.InterferenceMillisecondsThreshold;
@@ -984,11 +1018,8 @@ namespace oomtm450PuckMod_Ruleset {
                             _playersWasLastRanIntoWithoutPuckTime.AddOrUpdate(currentPlayerSteamId, (lastPlayerHitSteamId, now));
                         }
 
-                        bool hasLastPlayerJumped = lastPlayerHit.PlayerBody.transform.position.y > ServerConfig.Penalty.JumpHeightMinimum + ArenaOffsetY;
-                        bool hasCurrentPlayerJumped = playerBody.transform.position.y > ServerConfig.Penalty.JumpHeightMinimum + ArenaOffsetY;
-
-                        bool lastPlayerWasCharged = playerBody.Speed.Value > ServerConfig.Penalty.ChargingSpeedThreshold && _playersLastSprintTime.TryGetValue(currentPlayerSteamId, out var currentPlayerSprintTime) && currentPlayerSprintTime.WasSprinting(ServerConfig.Penalty.ChargingLastSprintTimeThreshold) && currentPlayerSprintTime.TotalSprintTime > ServerConfig.Penalty.ChargingMinimumTotalSprintTime && hasCurrentPlayerJumped;
-                        bool currentPlayerWasCharged = lastPlayerHit.PlayerBody.Speed.Value > ServerConfig.Penalty.ChargingSpeedThreshold && _playersLastSprintTime.TryGetValue(lastPlayerHitSteamId, out var lastPlayerSprintTime) && lastPlayerSprintTime.WasSprinting(ServerConfig.Penalty.ChargingLastSprintTimeThreshold) && lastPlayerSprintTime.TotalSprintTime > ServerConfig.Penalty.ChargingMinimumTotalSprintTime && hasLastPlayerJumped;
+                        bool lastPlayerWasCharged = playerBody.Speed > ServerConfig.Penalty.ChargingSpeedThreshold && _playersLastSprintTime.TryGetValue(currentPlayerSteamId, out var currentPlayerSprintTime) && currentPlayerSprintTime.WasSprinting(ServerConfig.Penalty.ChargingLastSprintTimeThreshold) && currentPlayerSprintTime.TotalSprintTime > ServerConfig.Penalty.ChargingMinimumTotalSprintTime && hasCurrentPlayerJumped;
+                        bool currentPlayerWasCharged = lastPlayerHit.PlayerBody.Speed > ServerConfig.Penalty.ChargingSpeedThreshold && _playersLastSprintTime.TryGetValue(lastPlayerHitSteamId, out var lastPlayerSprintTime) && lastPlayerSprintTime.WasSprinting(ServerConfig.Penalty.ChargingLastSprintTimeThreshold) && lastPlayerSprintTime.TotalSprintTime > ServerConfig.Penalty.ChargingMinimumTotalSprintTime && hasLastPlayerJumped;
 
                         // Register player was charged.
                         if (lastPlayerWasCharged)
@@ -997,19 +1028,25 @@ namespace oomtm450PuckMod_Ruleset {
                         if (currentPlayerWasCharged)
                             _playersWasLastChargedTime.AddOrUpdate(currentPlayerSteamId, (lastPlayerHitSteamId, now));
 
-                        if (lastPlayerHit.PlayerBody.HasFallen.Value || lastPlayerHit.PlayerBody.HasSlipped || lastPlayerHit.PlayerBody.IsSlipping || lastPlayerHit.PlayerBody.IsSideways || lastPlayerHit.PlayerBody.HasSlipped) {
+                        if (lastPlayerHit.PlayerBody.HasFallen || lastPlayerHit.PlayerBody.HasSlipped || lastPlayerHit.PlayerBody.IsSlipping || lastPlayerHit.PlayerBody.IsSideways || lastPlayerHit.PlayerBody.HasSlipped) {
                             if (!_playersLastSlipDateTime.TryGetValue(lastPlayerHitSteamId, out DateTime lastPlayerHitSlipTime) || (now - lastPlayerHitSlipTime).TotalMilliseconds > ServerConfig.Penalty.InterferenceOnSamePlayerMillisecondsThreshold)
-                                hasLastPlayerBeenHit = !hasLastPlayerDived;
+                                hasLastPlayerBeenHit = true;
                         }
                         else if (hasOtherPlayerDived)
                             _playersWasLastDivedIntoTime.AddOrUpdate(lastPlayerHitSteamId, (currentPlayerSteamId, now));
 
-                        if (playerBody.HasFallen.Value || playerBody.HasSlipped || playerBody.IsSlipping || playerBody.IsSideways || playerBody.HasSlipped) {
+                        if (hasLastPlayerBeenHit && isLastPlayerDiving)
+                            hasLastPlayerBeenHit = false;
+
+                        if (playerBody.HasFallen || playerBody.HasSlipped || playerBody.IsSlipping || playerBody.IsSideways || playerBody.HasSlipped) {
                             if (!_playersLastSlipDateTime.TryGetValue(currentPlayerSteamId, out DateTime otherPlayerHitSlipTime) || (now - otherPlayerHitSlipTime).TotalMilliseconds > ServerConfig.Penalty.InterferenceOnSamePlayerMillisecondsThreshold)
-                                hasOtherPlayerBeenHit = !hasOtherPlayerDived;
+                                hasOtherPlayerBeenHit = true;
                         }
                         else if (hasLastPlayerDived)
                             _playersWasLastDivedIntoTime.AddOrUpdate(currentPlayerSteamId, (lastPlayerHitSteamId, now));
+
+                        if (hasOtherPlayerBeenHit && isCurrentPlayerDiving)
+                            hasOtherPlayerBeenHit = false;
 
                         if (hasLastPlayerBeenHit) {
                             if (hasOtherPlayerDived)
@@ -1056,30 +1093,12 @@ namespace oomtm450PuckMod_Ruleset {
                         return;
                     }
 
-                    (double startX, double endX) = (0, 0);
-                    (double startZ, double endZ) = (0, 0);
-                    if (goalie.Team == PlayerTeam.Blue) {
-                        (startX, endX) = ZoneFunc.ICE_X_POSITIONS[IceElement.BlueTeam_BluePaint];
-                        (startZ, endZ) = ZoneFunc.ICE_Z_POSITIONS[IceElement.BlueTeam_BluePaint];
-                    }
-                    else {
-                        (startX, endX) = ZoneFunc.ICE_X_POSITIONS[IceElement.RedTeam_BluePaint];
-                        (startZ, endZ) = ZoneFunc.ICE_Z_POSITIONS[IceElement.RedTeam_BluePaint];
-                    }
-
-                    bool goalieIsInHisCrease = true;
-                    float adjustedGoalieRadius = ServerConfig.GInt.GoalieRadius * (_arenaScaleX > _arenaScaleZ ? _arenaScaleX : _arenaScaleZ);
-                    if (goalie.PlayerBody.Rigidbody.transform.position.x - adjustedGoalieRadius < startX ||
-                        goalie.PlayerBody.Rigidbody.transform.position.x + adjustedGoalieRadius > endX ||
-                        goalie.PlayerBody.Rigidbody.transform.position.z - adjustedGoalieRadius < startZ ||
-                        goalie.PlayerBody.Rigidbody.transform.position.z + adjustedGoalieRadius > endZ) {
-                        goalieIsInHisCrease = false;
-                    }
+                    bool goalieIsInHisCrease = IsGoalieInHisCrease(goalie);
 
                     PlayerTeam goalieOtherTeam = TeamFunc.GetOtherTeam(goalie.Team);
 
-                    string goalieSteamId = goalie.SteamId.Value.ToString();
-                    string hitterSteamId = hitter.SteamId.Value.ToString();
+                    string goalieSteamId = goalie.SteamId;
+                    string hitterSteamId = hitter.SteamId;
 
                     bool hasGoalieDived;
                     if (_dives.TryGetValue(goalieSteamId, out DateTime dateTime) && dateTime > now)
@@ -1101,7 +1120,7 @@ namespace oomtm450PuckMod_Ruleset {
                             Logging.LogDebug($"Collision threshold for gint was exceeded.", ServerConfig); // TODO
                     }
 
-                    if ((goalie.PlayerBody.HasFallen.Value || goalie.PlayerBody.HasSlipped) && !hasGoalieDived) {
+                    if ((goalie.PlayerBody.HasFallen || goalie.PlayerBody.HasSlipped) && !hasGoalieDived) {
                         if (goalie.Team == hitter.Team)
                             return;
 
@@ -1148,12 +1167,26 @@ namespace oomtm450PuckMod_Ruleset {
 
                         _ = _goalieIntTimer.TryGetValue(goalieOtherTeam, out Stopwatch watch);
 
+                        // If no goalie interference window is active, this push is the first one of a new window.
+                        bool isFirstPush = watch == null || !watch.IsRunning || watch.ElapsedMilliseconds >= ServerConfig.GInt.PushNoGoalMilliseconds;
+
                         if (watch == null) {
                             watch = new Stopwatch();
                             _goalieIntTimer[goalieOtherTeam] = watch;
                         }
 
                         watch.Restart();
+
+                        _ = _goalieIntFirstPushTimer.TryGetValue(goalieOtherTeam, out Stopwatch firstPushWatch);
+
+                        if (firstPushWatch == null) {
+                            firstPushWatch = new Stopwatch();
+                            _goalieIntFirstPushTimer[goalieOtherTeam] = firstPushWatch;
+                            isFirstPush = true;
+                        }
+
+                        if (isFirstPush)
+                            firstPushWatch.Restart();
                     }
                     else if (hasHitterDived) {
                         if (goalie.Team == hitter.Team)
@@ -1169,11 +1202,103 @@ namespace oomtm450PuckMod_Ruleset {
         }
         #endregion
 
+        #region Stick_OnCollision
+        [HarmonyPatch(typeof(Stick), "Awake")]
+        public static class Stick_Awake_Patch {
+            public static void Postfix(Stick __instance) {
+                // Attach your listener to the GameObject if it isn't already there
+                if (__instance.gameObject.GetComponent<CustomStickCollisionListener>() == null)
+                    __instance.gameObject.AddComponent<CustomStickCollisionListener>();
+            }
+        }
+
+        public class CustomStickCollisionListener : MonoBehaviour {
+            private void OnCollisionEnter(Collision collision) {
+                // If this is not the server or game is not started, do not use the patch.
+                if (!ServerFunc.IsDedicatedServer() || Paused || Managers.Game.Phase != GamePhase.Play || !Logic)
+                    return;
+
+                try {
+                    Stick stick = SystemFunc.GetStick(gameObject);
+
+                    if (!stick || !stick.Player || !stick.Player.IsCharacterSpawned)
+                        return;
+
+                    if (collision.gameObject.layer == LayerMask.NameToLayer("Player")) {
+                        PlayerBody victim = SystemFunc.GetPlayerBody(collision.gameObject);
+
+                        if (Codebase.PlayerFunc.IsGoalie(victim.Player))
+                            return;
+
+                        HandleStickBodyResult(StickOnBodyDetector.OnEnter(stick, collision));
+                        return;
+                    }
+
+                    if (collision.gameObject.layer != LayerMask.NameToLayer("Stick"))
+                        return;
+
+                    StickOnStickDetector.RegisterContact(stick, collision);
+
+                    ContactPoint contact = collision.GetContact(0);
+                    Collider thisCollider = contact.thisCollider;
+                    Collider otherCollider = contact.otherCollider;
+
+                    if (!thisCollider.CompareTag("Stick Blade"))
+                        return;
+
+                    if (otherCollider.CompareTag("Stick Blade"))
+                        return;
+
+                    if (ServerConfig.Penalty.Slashing) {
+                        SlashResult slash = StickOnStickDetector.Evaluate(stick, collision);
+                        // A slash is not penalized here : it is confirmed by StickOnStickDetector.ResolvePending (stuck stick check).
+                        Logging.LogDebug($"Slash - IsSlash:{slash.IsSlash}{(slash.IsSlash ? " (pending confirmation)" : "")} Reason:{slash.Reason} IsAxe:{slash.IsAxe}", ServerConfig);
+                    }
+                }
+                catch (Exception ex) {
+                    Logging.LogError($"Error in {nameof(CustomStickCollisionListener)}.{nameof(OnCollisionEnter)}.\n{ex}", ServerConfig);
+                }
+            }
+
+            private void OnCollisionStay(Collision collision) {
+                try {
+                    if (!ServerFunc.IsDedicatedServer() || Paused || Managers.Game.Phase != GamePhase.Play || !Logic)
+                        return;
+
+                    int layer = collision.gameObject.layer;
+                    bool isStickContact = layer == LayerMask.NameToLayer("Stick");
+                    if (!isStickContact && layer != LayerMask.NameToLayer("Player"))
+                        return;
+
+                    Stick stick = SystemFunc.GetStick(gameObject);
+                    if (!stick || !stick.Player || !stick.Player.IsCharacterSpawned)
+                        return;
+
+                    // Stick on stick : keep the contact session alive so a stuck/hooked stick is not seen as a swing.
+                    if (isStickContact) {
+                        StickOnStickDetector.RegisterContact(stick, collision);
+                        return;
+                    }
+
+                    PlayerBody victim = SystemFunc.GetPlayerBody(collision.gameObject);
+
+                    if (Codebase.PlayerFunc.IsGoalie(victim.Player))
+                        return;
+
+                    HandleStickBodyResult(StickOnBodyDetector.OnStay(stick, collision));
+                }
+                catch (Exception ex) {
+                    Logging.LogError($"Error in {nameof(CustomStickCollisionListener)}.{nameof(OnCollisionStay)}.\n{ex}", ServerConfig);
+                }
+            }
+        }
+        #endregion
+
         /// <summary>
-        /// Class that patches the OnGameStateChanged event from BaseGameMode.
+        /// Class that patches the HandleGameStateChanged event from BaseGameMode.
         /// </summary>
-        [HarmonyPatch(typeof(BaseGameMode<BaseGameModeConfig>), "OnGameStateChanged")]
-        public class BaseGameMode_OnGameStateChanged_Patch {
+        [HarmonyPatch(typeof(BaseGameMode<BaseGameModeConfig>), "HandleGameStateChanged")]
+        public class BaseGameMode_HandleGameStateChanged_Patch {
             [HarmonyPrefix]
             public static bool Prefix(GameState oldGameState, GameState newGameState) {
                 try {
@@ -1251,9 +1376,12 @@ namespace oomtm450PuckMod_Ruleset {
 
                         ResetOffsides();
                         ResetHighSticks();
-                        ResetIcings();
+                        ResetIcings(true);
                         _dictPlayersPositionsForIcing.Clear();
                         ResetInt();
+
+                        StickOnStickDetector.Reset();
+                        StickOnBodyDetector.Reset();
 
                         // Reset collisions tracker.
                         _playerCollisions.Clear();
@@ -1286,13 +1414,13 @@ namespace oomtm450PuckMod_Ruleset {
                         ChangedPhase = false;
 
                         if (_periodTickRemaining != -1)
-                            GameManager.Instance.Server_SetGameState(GamePhase.Play, _periodTickRemaining); // TODO : Remove GamePhase.Play from func ?
+                            Managers.Game.Server_SetGameState(GamePhase.Play, _periodTickRemaining); // TODO : Remove GamePhase.Play from func ?
 
                         IcingStaminaDrain();
                     }
                 }
                 catch (Exception ex) {
-                    Logging.LogError($"Error in {nameof(BaseGameMode_OnGameStateChanged_Patch)} Prefix().\n{ex}", ServerConfig);
+                    Logging.LogError($"Error in {nameof(BaseGameMode_HandleGameStateChanged_Patch)} Prefix().\n{ex}", ServerConfig);
                 }
 
                 return true;
@@ -1317,7 +1445,7 @@ namespace oomtm450PuckMod_Ruleset {
                         if (_periodTickRemaining == -1)
                             _periodTickRemaining = _playDuration;
 
-                        _faceoffs.Add(
+                        Faceoffs.Add(
                             new FaceoffState(_periodTickRemaining, NextFaceoffSpot, newGameState.BlueScore, newGameState.RedScore, newGameState.Period, newGameState.IsOvertime)
                         );
 
@@ -1334,7 +1462,7 @@ namespace oomtm450PuckMod_Ruleset {
                         var claimedPositionsRed = GetClaimedPositions(PlayerTeam.Red);
                         var fakedClaimedPositionsRed = GetFakedClaimedPositions(PlayerTeam.Red, claimedPositionsRed);
 
-                        List<Player> players = PlayerManager.Instance.GetSpawnedPlayers();
+                        List<Player> players = Codebase.PlayerFunc.GetSpawnedPlayers();
                         foreach (Player player in players) {
                             if (!Codebase.PlayerFunc.IsPlayerPlaying(player) || player.Team == PlayerTeam.Spectator || player.Team == PlayerTeam.None || PenaltyModule.PositionIsPenalized[player.Team][player.PlayerPosition.Name])
                                 continue;
@@ -1377,21 +1505,21 @@ namespace oomtm450PuckMod_Ruleset {
                     }
                 }
                 catch (Exception ex) {
-                    Logging.LogError($"Error in {nameof(BaseGameMode_OnGameStateChanged_Patch)} Postfix().\n{ex}", ServerConfig);
+                    Logging.LogError($"Error in {nameof(BaseGameMode_HandleGameStateChanged_Patch)} Postfix().\n{ex}", ServerConfig);
                 }
             }
         }
 
         /// <summary>
-        /// Class that patches the Server_SpawnPuck event from PuckManager.
+        /// Class that patches the SpawnPuck event from PuckManager.
         /// </summary>
-        [HarmonyPatch(typeof(PuckManager), nameof(PuckManager.Server_SpawnPuck))]
-        public class PuckManager_Server_SpawnPuck_Patch {
+        [HarmonyPatch(typeof(PuckManager), "SpawnPuck")]
+        public class PuckManager_SpawnPuck_Patch {
             [HarmonyPrefix]
-            public static bool Prefix(ref Vector3 position, Quaternion rotation, bool isReplay, Puck __result) {
+            public static bool Prefix(ref Vector3 position, Quaternion rotation, bool isReplay) {
                 try {
                     // If this is not the server or this is a replay or game is not started, do not use the patch.
-                    if (!ServerFunc.IsDedicatedServer() || isReplay || !ServerConfig.Faceoff.UseCustomFaceoff || !Logic || (GameManager.Instance.Phase != GamePhase.Play && GameManager.Instance.Phase != GamePhase.FaceOff))
+                    if (!ServerFunc.IsDedicatedServer() || isReplay || !ServerConfig.Faceoff.UseCustomFaceoff || !Logic || (Managers.Game.Phase != GamePhase.Play && Managers.Game.Phase != GamePhase.FaceOff))
                         return true;
 
                     Vector3 dot = Faceoff.GetFaceoffDot(NextFaceoffSpot, _arenaScaleX, _arenaScaleZ, ArenaOffsetX, ArenaOffsetY + ServerConfig.YOffsetForTeleport, ArenaOffsetZ);
@@ -1402,7 +1530,7 @@ namespace oomtm450PuckMod_Ruleset {
                         position = new Vector3(dot.x, ServerConfig.Faceoff.PuckDropHeight + ArenaOffsetY, dot.z);
                 }
                 catch (Exception ex) {
-                    Logging.LogError($"Error in {nameof(PuckManager_Server_SpawnPuck_Patch)} Prefix().\n{ex}", ServerConfig);
+                    Logging.LogError($"Error in {nameof(PuckManager_SpawnPuck_Patch)} Prefix().\n{ex}", ServerConfig);
                 }
 
                 return true;
@@ -1421,7 +1549,7 @@ namespace oomtm450PuckMod_Ruleset {
                     if (!ServerFunc.IsDedicatedServer())
                         return true;
 
-                    if (PenaltyModule.PenalizedPlayers.TryGetValue(player.SteamId.Value.ToString(), out LockList<Penalty> penalties) && penalties.Count != 0)
+                    if (PenaltyModule.PenalizedPlayers.TryGetValue(player.SteamId, out LockList<Penalty> penalties) && penalties.Count != 0)
                         return false;
                 }
                 catch (Exception ex) {
@@ -1444,11 +1572,14 @@ namespace oomtm450PuckMod_Ruleset {
                     if (!ServerFunc.IsDedicatedServer())
                         return true;
 
-                    if (PenaltyModule.PenalizedPlayers.TryGetValue(__instance.ClaimedByPlayer.SteamId.Value.ToString(), out LockList<Penalty> penalties) && penalties.Count != 0)
+                    if (!__instance.ClaimedByPlayer)
+                        return true;
+
+                    if (PenaltyModule.PenalizedPlayers.TryGetValue(__instance.ClaimedByPlayer.SteamId, out LockList<Penalty> penalties) && penalties.Count != 0)
                         return false;
                 }
                 catch (Exception ex) {
-                    Logging.LogError($"Error in {nameof(PlayerPosition_Server_Claim_Patch)} Prefix().\n{ex}", ServerConfig);
+                    Logging.LogError($"Error in {nameof(PlayerPosition_Server_Unclaim_Patch)} Prefix().\n{ex}", ServerConfig);
                 }
 
                 return true;
@@ -1467,7 +1598,7 @@ namespace oomtm450PuckMod_Ruleset {
                     if (!ServerFunc.IsDedicatedServer() || team == null)
                         return true;
 
-                    string playerSteamId = __instance.SteamId.Value.ToString();
+                    string playerSteamId = __instance.SteamId;
 
                     if (_playersHasBlockedFromChangingTeams.TryGetValue(playerSteamId, out bool hasBeenBlocked) && hasBeenBlocked) {
                         _playersHasBlockedFromChangingTeams[playerSteamId] = false;
@@ -1488,10 +1619,10 @@ namespace oomtm450PuckMod_Ruleset {
         }
 
         /// <summary>
-        /// Class that patches the OnPreGameTimedOut event from StandardGameMode.
+        /// Class that patches the HandlePreGameTimedOut event from StandardGameMode.
         /// </summary>
-        [HarmonyPatch(typeof(StandardGameMode<StandardGameModeConfig>), "OnPreGameTimedOut")]
-        public class StandardGameMode_OnPreGameTimedOut_Patch {
+        [HarmonyPatch(typeof(StandardGameMode<StandardGameModeConfig>), "HandlePreGameTimedOut")]
+        public class StandardGameMode_HandlePreGameTimedOut_Patch {
             [HarmonyPrefix]
             public static bool Prefix(StandardGameMode<StandardGameModeConfig> __instance) {
                 try {
@@ -1501,11 +1632,11 @@ namespace oomtm450PuckMod_Ruleset {
 
                     ResetGame(false);
 
-                    _faceoffDuration = __instance.Config.phaseDurationMap[GamePhase.FaceOff];
+                    FaceoffDuration = __instance.Config.phaseDurationMap[GamePhase.FaceOff];
                     _playDuration = __instance.Config.phaseDurationMap[GamePhase.Play];
                 }
                 catch (Exception ex) {
-                    Logging.LogError($"Error in {nameof(StandardGameMode_OnPreGameTimedOut_Patch)} Prefix().\n{ex}", ServerConfig);
+                    Logging.LogError($"Error in {nameof(StandardGameMode_HandlePreGameTimedOut_Patch)} Prefix().\n{ex}", ServerConfig);
                 }
 
                 return true;
@@ -1515,7 +1646,7 @@ namespace oomtm450PuckMod_Ruleset {
         /// <summary>
         /// Class that patches the Client_SendChatMessage event from ChatManager.
         /// </summary>
-        [HarmonyPatch(typeof(ChatManager), nameof(ChatManager.Client_SendChatMessage))]
+        [HarmonyPatch(typeof(ChatManager), "Client_SendChatMessage")]
         public class ChatManager_Client_SendChatMessage_Patch {
             [HarmonyPrefix]
             public static bool Prefix(string content, bool isQuickChat, bool isTeamChat) {
@@ -1543,7 +1674,71 @@ namespace oomtm450PuckMod_Ruleset {
                                     ClientConfig.Save();
                                     _refSignalsBlueTeam?.Change2DRefsScale(ClientConfig.TwoDRefsScale);
                                     _refSignalsRedTeam?.Change2DRefsScale(ClientConfig.TwoDRefsScale);
-                                    SystemFunc.AddClientChatMessage($"Adjusted client 2D refs scale to {scale.ToString(CultureInfo.InvariantCulture)}");
+                                    SystemFunc.AddClientChatMessage($"Adjusted 2D refs scale to {scale.ToString(CultureInfo.InvariantCulture)}");
+                                }
+                            }
+
+                            return false;
+                        }
+                        else if (content.StartsWith(@"/refvol")) {
+                            content = content.Replace(@"/refvol", "").Trim();
+
+                            if (string.IsNullOrEmpty(content))
+                                SystemFunc.AddClientChatMessage($"Ref volume is currently at {ClientConfig.RefereeSoundsVolume.ToString(CultureInfo.InvariantCulture)}");
+                            else {
+                                if (float.TryParse(content, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out float refVol)) {
+                                    if (refVol > 2f)
+                                        refVol = 2f;
+                                    else if (refVol < 0)
+                                        refVol = 0;
+
+                                    ClientConfig.RefereeSoundsVolume = refVol;
+                                    ClientConfig.Save();
+                                    SystemFunc.AddClientChatMessage($"Adjusted ref volume to {refVol.ToString(CultureInfo.InvariantCulture)}");
+                                }
+                            }
+
+                            return false;
+                        }
+                        else if (content.StartsWith(@"/refsound")) {
+                            content = content.Replace(@"/refsounds", "").Replace(@"/refsound", "").Trim();
+
+                            if (string.IsNullOrEmpty(content))
+                                SystemFunc.AddClientChatMessage($"Ref sounds is currently {(ClientConfig.RefereeSounds ? "enabled" : "disabled")}.");
+                            else {
+                                bool refSounds;
+                                if (content == "true" || content == "1")
+                                    refSounds = true;
+                                else if (content == "false" || content == "0")
+                                    refSounds = false;
+                                else
+                                    return true;
+
+                                ClientConfig.RefereeSounds = refSounds;
+                                ClientConfig.Save();
+                                SystemFunc.AddClientChatMessage($"{(refSounds ? "Enabled" : "Disabled")} ref sounds.");
+                            }
+
+                            return false;
+                        }
+                        else if (content.StartsWith(@"/penlabelfontsize")) {
+                            content = content.Replace(@"/penlabelfontsize", "").Trim();
+
+                            if (string.IsNullOrEmpty(content))
+                                SystemFunc.AddClientChatMessage($"Penalty timers label UI font size is currently at {ClientConfig.PenaltyLabelUIFontSize.ToString(CultureInfo.InvariantCulture)}");
+                            else {
+                                if (int.TryParse(content, out int fontSize)) {
+                                    if (fontSize > 300)
+                                        fontSize = 300;
+                                    else if (fontSize < 0)
+                                        fontSize = 0;
+
+                                    ClientConfig.PenaltyLabelUIFontSize = fontSize;
+                                    ClientConfig.Save();
+
+                                    PenLabelUI.ChangeLabelsFontSize(fontSize);
+
+                                    SystemFunc.AddClientChatMessage($"Adjusted penalty timers label UI font size to {fontSize.ToString(CultureInfo.InvariantCulture)}");
                                 }
                             }
 
@@ -1787,7 +1982,7 @@ namespace oomtm450PuckMod_Ruleset {
                         content = content.ToLowerInvariant();
 
                         if (content == @"/help")
-                            SystemFunc.AddClientChatMessage("Ruleset commands:\n<b>/refscale</b> - Change the scale of the 2D refs images (0.0-2.0)\n<b>/voteref</b> - Vote to become ref\n<b>/voteremoveref</b> - Vote to remove a ref (Number, Name, SteamId or nothing if you are ref and want to remove yourself)\n<b>REF UI</b> - F7 to open\n");
+                            SystemFunc.AddClientChatMessage("Ruleset commands:\n<b>/penlabelfontsize</b> - Change font size of the penalty timers. (0-300)\n<b>/refsounds</b> - Enable or disable the sounds of refs (true-false)\n<b>/refvol</b> - Change the volume of refs (0.0-2.0)\n<b>/refscale</b> - Change the scale of the 2D refs images (0.0-2.0)\n<b>/voteref</b> - Vote to become ref\n<b>/voteremoveref</b> - Vote to remove a ref (Number, Name, SteamId or nothing if you are ref and want to remove yourself)\n<b>REF UI</b> - F7 to open\n");
                     }
                 }
                 catch (Exception ex) {
@@ -1805,27 +2000,24 @@ namespace oomtm450PuckMod_Ruleset {
             public static void Postfix() {
                 try {
                     // If this is not the server or game is not started, do not use the patch.
-                    if (!ServerFunc.IsDedicatedServer() || PlayerManager.Instance == null || PuckManager.Instance == null || !ServerConfig.FixOutOfBoundsLooping)
+                    if (!ServerFunc.IsDedicatedServer() || Managers.Game == null || !ServerConfig.FixOutOfBoundsLooping)
                         return;
 
-                    List<Puck> pucks = PuckManager.Instance.GetPucks();
+                    List<Puck> pucks = new List<Puck>(PuckRegistry.GetPucks());
 
                     foreach (Puck puck in pucks) {
                         if (puck == null || !puck || !puck.IsSpawned)
                             continue;
 
                         if (puck.Rigidbody.transform.position.y < -Y_NETWORK_BOUND) {
-                            if (ServerConfig.Faceoff.UseDefaultPuckDropHeight)
-                                puck.Rigidbody.transform.position = new Vector3(ArenaOffsetX, puck.Rigidbody.transform.position.y + ArenaOffsetY, ArenaOffsetZ);
-                            else
-                                puck.Rigidbody.transform.position = new Vector3(ArenaOffsetX, ServerConfig.Faceoff.PuckDropHeight + ArenaOffsetY, ArenaOffsetZ);
+                            puck.Rigidbody.transform.position = new Vector3(ArenaOffsetX, ServerConfig.Faceoff.PuckDropHeight + ArenaOffsetY, ArenaOffsetZ);
 
                             puck.Rigidbody.linearVelocity = Vector3.zero;
                             puck.Rigidbody.angularVelocity = Vector3.zero;
                         }
                     }
 
-                    List<Player> players = PlayerManager.Instance.GetSpawnedPlayers();
+                    List<Player> players = Codebase.PlayerFunc.GetSpawnedPlayers();
 
                     foreach (Player player in players) {
                         if (!Codebase.PlayerFunc.IsPlayerPlaying(player))
@@ -1849,7 +2041,7 @@ namespace oomtm450PuckMod_Ruleset {
             [HarmonyPostfix]
             public static void Postfix() {
                 // If this is not the server or game is not started, do not use the patch.
-                if (!ServerFunc.IsDedicatedServer() || PlayerManager.Instance == null || PuckManager.Instance == null)
+                if (!ServerFunc.IsDedicatedServer() || Managers.Game == null)
                     return;
 
                 try {
@@ -1858,7 +2050,7 @@ namespace oomtm450PuckMod_Ruleset {
                         SystemChatMessages.Clear();
 
                         foreach (string message in systemChatMessages)
-                            ChatManager.Instance.Server_BroadcastChatMessage(message);
+                            Managers.Chat.Server_BroadcastChatMessage(message);
                     }
 
                     if (DataToSendToAll.Count != 0) {
@@ -1880,8 +2072,7 @@ namespace oomtm450PuckMod_Ruleset {
                     }
 
                     if (PenaltyTimersElapsed.Count != 0) {
-                        List<Penalty> penaltyTimersElapsed = new List<Penalty>(PenaltyTimersElapsed);
-                        PenaltyTimersElapsed.Clear();
+                        List<Penalty> penaltyTimersElapsed = PenaltyTimersElapsed.Drain();
 
                         foreach (Penalty penaltyToRemove in penaltyTimersElapsed)
                             Penalty.PenaltyTimer_Action(penaltyToRemove);
@@ -1894,8 +2085,20 @@ namespace oomtm450PuckMod_Ruleset {
                 if (!Logic)
                     return;
 
+                StickOnStickDetector.RecordAll();
+
+                try {
+                    foreach (SlashResult slash in StickOnStickDetector.ResolvePending()) {
+                        if (ServerConfig.Penalty.Slashing && !Paused && Managers.Game.Phase == GamePhase.Play)
+                            PenaltyModule.GivePenalty(PenaltyType.Slashing, slash.Attacker, slash.Victim.SteamId);
+                    }
+                }
+                catch (Exception ex) {
+                    Logging.LogError($"Error in {nameof(PhysicsManager_Update_Patch)} Postfix() slash confirmation.\n{ex}", ServerConfig);
+                }
+
                 Puck puck = null;
-                List<Player> players = null;
+                IReadOnlyList<Player> players = null;
                 Codebase.Zone oldZone = ZoneFunc.DEFAULT_ZONE;
                 Dictionary<PlayerTeam, bool?> icingHasToBeWarned = new Dictionary<PlayerTeam, bool?> {
                     {PlayerTeam.Blue, null},
@@ -1911,7 +2114,7 @@ namespace oomtm450PuckMod_Ruleset {
                     if (_doFaceoff)
                         PostDoFaceoff();
 
-                    if (GameManager.Instance.Phase != GamePhase.Play)
+                    if (Managers.Game.Phase != GamePhase.Play)
                         return;
 
                     // Check if high stick has been called by an event that cannot call it off by itself.
@@ -1923,8 +2126,8 @@ namespace oomtm450PuckMod_Ruleset {
                         break;
                     }
 
-                    players = PlayerManager.Instance.GetPlayers();
-                    puck = PuckManager.Instance.GetPuck();
+                    players = PlayerRegistry.GetPlayers();
+                    puck = PuckRegistry.GetPuck();
 
                     if (players.Count == 0 || puck == null || !puck || Paused)
                         return;
@@ -1959,7 +2162,7 @@ namespace oomtm450PuckMod_Ruleset {
                             if (!playerTouchedOtherTeam)
                                 lastTouchOtherTeamTime = (lastPlayerOnPuckOtherTeam, DateTime.MinValue);
 
-                            bool playerWasLastInPossession = Codebase.PlayerFunc.GetPlayerSteamIdInPossession(ServerConfig.MinPossessionMilliseconds, ServerConfig.MaxPossessionMilliseconds, _playersCurrentPuckTouch, _lastTimeOnCollisionStayOrExitWasCalled, false) == lastPlayerOnPuckSteamId;
+                            bool playerWasLastInPossession = GetPuckCarrierSteamId(false) == lastPlayerOnPuckSteamId;
 
                             Logging.LogDebug("playerTouched : " + playerTouched, ServerConfig, true); // TODO
                             Logging.LogDebug("playerTouchedOtherTeam : " + playerTouchedOtherTeam, ServerConfig, true); // TODO
@@ -1982,10 +2185,10 @@ namespace oomtm450PuckMod_Ruleset {
                             Logging.LogDebug($"(lastTouchTime.LastTouchTime - lastTouchOtherTeamTime.LastTouchTime).TotalMilliseconds : {(lastTouchTime.LastTouchTime - lastTouchOtherTeamTime.LastTouchTime).TotalMilliseconds}", ServerConfig, true); // TODO
                             Logging.LogDebug($"ServerConfig.Penalty.DelayOfGameMillisecondsThreshold : {ServerConfig.Penalty.DelayOfGameMillisecondsThreshold}", ServerConfig, true); // TODO
                             Logging.LogDebug("otherTeamTouchedTooClose : " + otherTeamTouchedTooClose, ServerConfig, true); // TODO
-                            Logging.LogDebug("ServerConfig.Penalty.DelayOfGameFaceoffProtectionMilliseconds > (DateTime.UtcNow - _faceoffs.Last().DateTime).TotalMilliseconds - ((_faceoffDuration + 1) * 1000) : " + (ServerConfig.Penalty.DelayOfGameFaceoffProtectionMilliseconds > (DateTime.UtcNow - _faceoffs.Last().DateTime).TotalMilliseconds - ((_faceoffDuration + 1) * 1000)), ServerConfig, true); // TODO
+                            Logging.LogDebug("ServerConfig.Penalty.DelayOfGameFaceoffProtectionMilliseconds > (DateTime.UtcNow - Faceoffs.Last().DateTime).TotalMilliseconds - ((FaceoffDuration + 1) * 1000) : " + (ServerConfig.Penalty.DelayOfGameFaceoffProtectionMilliseconds > GetMillisecondsSinceLastFaceoff() - ((FaceoffDuration + 1) * 1000)), ServerConfig, true); // TODO
                             Logging.LogDebug("ServerConfig.Penalty.DelayOfGameFaceoffProtectionMilliseconds : " + ServerConfig.Penalty.DelayOfGameFaceoffProtectionMilliseconds, ServerConfig, true); // TODO
-                            Logging.LogDebug("(DateTime.UtcNow - _faceoffs.Last().DateTime).TotalMilliseconds : " + (DateTime.UtcNow - _faceoffs.Last().DateTime).TotalMilliseconds, ServerConfig, true); // TODO
-                            //Logging.LogDebug("(_faceoffDuration + 1) * 1000 : " + ((_faceoffDuration + 1) * 1000), ServerConfig, true);
+                            Logging.LogDebug("(DateTime.UtcNow - Faceoffs.Last().DateTime).TotalMilliseconds : " + GetMillisecondsSinceLastFaceoff(), ServerConfig, true); // TODO
+                            //Logging.LogDebug("(FaceoffDuration + 1) * 1000 : " + ((FaceoffDuration + 1) * 1000), ServerConfig, true);
 
                             playerTouched = (playerTouched || playerWasLastInPossession);
                             if (!playerTouched ||
@@ -1994,11 +2197,11 @@ namespace oomtm450PuckMod_Ruleset {
                                 (_lastPlayerOnPuckTeam == PlayerTeam.Blue && _puckLastStateBeforeCall[Rule.DelayOfGame].Zone != Codebase.Zone.BlueTeam_BehindGoalLine && _puckLastStateBeforeCall[Rule.DelayOfGame].Zone != Codebase.Zone.BlueTeam_Zone) || (_lastPlayerOnPuckTeam == PlayerTeam.Red && _puckLastStateBeforeCall[Rule.DelayOfGame].Zone != Codebase.Zone.RedTeam_BehindGoalLine && _puckLastStateBeforeCall[Rule.DelayOfGame].Zone != Codebase.Zone.RedTeam_Zone)) {
                                 CallDelayOfGameStoppage(_lastPlayerOnPuckTeam);
                             }
-                            else if (ServerConfig.Penalty.DelayOfGameFaceoffProtectionMilliseconds > (DateTime.UtcNow - _faceoffs.Last().DateTime).TotalMilliseconds - ((_faceoffDuration + 1) * 1000)) {
+                            else if (ServerConfig.Penalty.DelayOfGameFaceoffProtectionMilliseconds > GetMillisecondsSinceLastFaceoff() - ((FaceoffDuration + 1) * 1000)) {
                                 CallDelayOfGameStoppage(_lastPlayerOnPuckTeam, true);
                             }
                             else {
-                                Player penalizedDelayOfGamePlayer = PlayerManager.Instance.GetPlayerBySteamId(lastPlayerOnPuckSteamId);
+                                Player penalizedDelayOfGamePlayer = PlayerRegistry.GetPlayerBySteamId(lastPlayerOnPuckSteamId);
                                 if (Codebase.PlayerFunc.IsPlayerPlaying(penalizedDelayOfGamePlayer))
                                     PenaltyModule.GivePenalty(PenaltyType.DelayOfGame, penalizedDelayOfGamePlayer);
                                 CallPenalty(_lastPlayerOnPuckTeam);
@@ -2016,8 +2219,7 @@ namespace oomtm450PuckMod_Ruleset {
                 };
 
                 try {
-                    string playerWithPossessionSteamId = Codebase.PlayerFunc.GetPlayerSteamIdInPossession(ServerConfig.MinPossessionMilliseconds,
-                        ServerConfig.MaxPossessionMilliseconds, _playersCurrentPuckTouch, _lastTimeOnCollisionStayOrExitWasCalled);
+                    string playerWithPossessionSteamId = GetPuckCarrierSteamId();
                     PlayerTeam playerTeamWithPossession = PlayerTeam.None;
 
                     if (!string.IsNullOrEmpty(playerWithPossessionSteamId)) {
@@ -2028,7 +2230,7 @@ namespace oomtm450PuckMod_Ruleset {
 
                         watch.Restart();
 
-                        Player playerWithPossession = PlayerManager.Instance.GetPlayerBySteamId(playerWithPossessionSteamId);
+                        Player playerWithPossession = PlayerRegistry.GetPlayerBySteamId(playerWithPossessionSteamId);
 
                         if (Codebase.PlayerFunc.IsPlayerPlaying(playerWithPossession))
                             playerTeamWithPossession = playerWithPossession.Team;
@@ -2039,29 +2241,29 @@ namespace oomtm450PuckMod_Ruleset {
                         if (!Codebase.PlayerFunc.IsPlayerPlaying(player))
                             continue;
 
-                        string playerSteamId = player.SteamId.Value.ToString();
+                        string playerSteamId = player.SteamId;
 
                         DateTime now = DateTime.UtcNow;
-                        if ((player.PlayerBody.HasFallen.Value || player.PlayerBody.HasSlipped || player.PlayerBody.IsSlipping || player.PlayerBody.IsSideways || player.PlayerBody.HasSlipped) && (!_dives.TryGetValue(playerSteamId, out DateTime playerDiveDateTime) || playerDiveDateTime < now)) {
+                        if ((player.PlayerBody.HasFallen || player.PlayerBody.HasSlipped || player.PlayerBody.IsSlipping || player.PlayerBody.IsSideways || player.PlayerBody.HasSlipped) && (!_dives.TryGetValue(playerSteamId, out DateTime playerDiveDateTime) || playerDiveDateTime < now)) {
                             if (player.PlayerBody.IsSlipping || player.PlayerBody.HasSlipped)
                                 _playersLastSlipDateTime.AddOrUpdate(playerSteamId, now);
 
                             // Late tripping.
                             if (_playersWasLastDivedIntoTime.TryGetValue(playerSteamId, out var playerWasLastDivedInto) && playerWasLastDivedInto.DateTime + TimeSpan.FromMilliseconds(ServerConfig.Penalty.LateInterferenceTimeThreshold) > now) {
-                                Player penalizedPlayer = PlayerManager.Instance.GetPlayerBySteamId(playerWasLastDivedInto.ByPlayerSteamId);
+                                Player penalizedPlayer = PlayerRegistry.GetPlayerBySteamId(playerWasLastDivedInto.ByPlayerSteamId);
                                 if (Codebase.PlayerFunc.IsPlayerPlaying(penalizedPlayer))
                                     PenaltyModule.GivePenalty(PenaltyType.Tripping, penalizedPlayer, playerSteamId);
                             }
 
                             // Late charging, or interference if no charging.
                             if (_playersWasLastChargedTime.TryGetValue(playerSteamId, out var playerWasLastCharged) && playerWasLastCharged.DateTime + TimeSpan.FromMilliseconds(ServerConfig.Penalty.LateInterferenceTimeThreshold) > now) {
-                                Player penalizedPlayer = PlayerManager.Instance.GetPlayerBySteamId(playerWasLastCharged.ByPlayerSteamId);
+                                Player penalizedPlayer = PlayerRegistry.GetPlayerBySteamId(playerWasLastCharged.ByPlayerSteamId);
                                 if (Codebase.PlayerFunc.IsPlayerPlaying(penalizedPlayer)) {
                                     PenaltyModule.GivePenalty(PenaltyType.Charging, penalizedPlayer, playerSteamId);
                                 }
                             }
                             else if (_playersWasLastJumpedIntoWithoutPuckTime.TryGetValue(playerSteamId, out var playerWasLastJumpedIntoWithoutPuck) && playerWasLastJumpedIntoWithoutPuck.DateTime + TimeSpan.FromMilliseconds(ServerConfig.Penalty.LateInterferenceTimeThreshold) > now) {
-                                Player penalizedPlayer = PlayerManager.Instance.GetPlayerBySteamId(playerWasLastJumpedIntoWithoutPuck.ByPlayerSteamId);
+                                Player penalizedPlayer = PlayerRegistry.GetPlayerBySteamId(playerWasLastJumpedIntoWithoutPuck.ByPlayerSteamId);
                                 if (Codebase.PlayerFunc.IsPlayerPlaying(penalizedPlayer)) {
                                     if (Codebase.PlayerFunc.IsGoalie(player))
                                         PenaltyModule.GivePenalty(PenaltyType.GoalieInterference, penalizedPlayer, playerSteamId);
@@ -2206,7 +2408,7 @@ namespace oomtm450PuckMod_Ruleset {
                         if (closestPlayerToPuckTeam != PlayerTeam.None) {
                             if (IsIcing(closestPlayerToPuckTeam)) {
                                 icingHasToBeWarned[closestPlayerToPuckTeam] = false;
-                                ResetIcings();
+                                ResetIcings(true);
                             }
                             else {
                                 PlayerTeam closestPlayerToEndBoardOtherTeam = TeamFunc.GetOtherTeam(closestPlayerToPuckTeam);
@@ -2219,6 +2421,8 @@ namespace oomtm450PuckMod_Ruleset {
                                 CallIcing(PlayerTeam.Blue);
                             else if (IsIcing(PlayerTeam.Red))
                                 CallIcing(PlayerTeam.Red);
+                            else
+                                ResetIcings();
                         }
                     }
                 }
@@ -2238,10 +2442,8 @@ namespace oomtm450PuckMod_Ruleset {
                 try {
                     // Warn icings.
                     foreach (var kvp in icingHasToBeWarned) {
-                        if (kvp.Value != null) {
+                        if (kvp.Value != null)
                             WarnIcing((bool)kvp.Value, kvp.Key);
-                            break;
-                        }
                     }
 
                     // Warn or call off offsides.
@@ -2275,15 +2477,15 @@ namespace oomtm450PuckMod_Ruleset {
         }
 
         /// <summary>
-        /// Class that patches the Server_OnPuckEnterGoal event from Goal.
+        /// Class that patches the Server_ReportPuckEntered event from Goal.
         /// </summary>
-        [HarmonyPatch(typeof(Goal), nameof(Goal.Server_OnPuckEnterGoal))]
-        public class Goal_Server_OnPuckEnterGoal_Patch {
+        [HarmonyPatch(typeof(Goal), nameof(Goal.Server_ReportPuckEntered))]
+        public class Goal_Server_ReportPuckEntered_Patch {
             [HarmonyPrefix]
             public static bool Prefix(Puck puck) {
                 try {
                     // If this is not the server or game is not started, do not use the patch.
-                    if (!ServerFunc.IsDedicatedServer() || PlayerManager.Instance == null || PuckManager.Instance == null || GameManager.Instance.Phase != GamePhase.Play || !Logic)
+                    if (!ServerFunc.IsDedicatedServer() || Managers.Game == null || Managers.Game.Phase != GamePhase.Play || !Logic)
                         return true;
 
                     if (Paused)
@@ -2294,10 +2496,86 @@ namespace oomtm450PuckMod_Ruleset {
                     NextFaceoffSpot = FaceoffSpot.Center;
                 }
                 catch (Exception ex) {
-                    Logging.LogError($"Error in {nameof(Goal_Server_OnPuckEnterGoal_Patch)} Prefix().\n{ex}", ServerConfig);
+                    Logging.LogError($"Error in {nameof(Goal_Server_ReportPuckEntered_Patch)} Prefix().\n{ex}", ServerConfig);
                 }
 
                 return true;
+            }
+        }
+
+        /// <summary>
+        /// Class that patches the HandlePuckEnterGoal event from StandardGameMode.
+        /// The game records the goal in its statistics before calling ScoreGoal, so the goals that are not allowed by the rules are stopped here.
+        /// </summary>
+        [HarmonyPatch(typeof(StandardGameMode<StandardGameModeConfig>), "HandlePuckEnterGoal")]
+        public class StandardGameMode_HandlePuckEnterGoal_Patch {
+            [HarmonyPrefix]
+            [HarmonyPriority(Priority.First)]
+            public static bool Prefix(object __instance, PlayerTeam team, Puck puck) {
+                try {
+                    // If this is not the server or logic is paused or the game would not count the goal, do not use the patch.
+                    if (!ServerFunc.IsDedicatedServer() || !Logic || Managers.Game == null || Managers.Game.Phase != GamePhase.Play)
+                        return true;
+
+                    PlayerTeam? scoringTeam = PlayerUtils.GetOpposingTeam(team);
+                    if (!scoringTeam.HasValue)
+                        return true;
+
+                    PlayerTeam byTeam = scoringTeam.Value;
+
+                    // No goal if goalie interference.
+                    if (IsGoalieInt(byTeam)) {
+                        CallGoalieInt(byTeam);
+                        return false;
+                    }
+
+                    // If own goal, the goal is always good.
+                    if (!HasGoalCredits(__instance, puck, byTeam))
+                        return true;
+
+                    // No goal if offside or high stick or penalty.
+                    if (PenaltyModule.PenaltyToBeCalled[byTeam]) {
+                        CallPenalty(byTeam);
+                        return false;
+                    }
+
+                    if (IsHighStick(byTeam, true)) {
+                        CallHighStick(byTeam);
+                        return false;
+                    }
+
+                    if (IsOffside(byTeam)) {
+                        CallOffside(byTeam, null, false);
+                        return false;
+                    }
+                }
+                catch (Exception ex) {
+                    Logging.LogError($"Error in {nameof(StandardGameMode_HandlePuckEnterGoal_Patch)} Prefix().\n{ex}", ServerConfig);
+                }
+
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// Class that patches the RecordGoal event from MatchStatistics.
+        /// Used to give the points of the goal to the same players as the ScoreGoal patch.
+        /// </summary>
+        [HarmonyPatch(typeof(MatchStatistics), nameof(MatchStatistics.RecordGoal))]
+        public class MatchStatistics_RecordGoal_Patch {
+            [HarmonyPrefix]
+            [HarmonyPriority(Priority.First)]
+            public static void Prefix(PlayerTeam byTeam, ref PlayerSnapshot? scorer, ref PlayerSnapshot? primaryAssister, ref PlayerSnapshot? secondaryAssister) {
+                try {
+                    // If this is not the server or logic is paused, do not use the patch.
+                    if (!ServerFunc.IsDedicatedServer() || !Logic)
+                        return;
+
+                    GameModeFunc.ApplyGoalAttribution(_lastPlayerOnPuckTipIncludedSteamId[byTeam], ref scorer, ref primaryAssister, ref secondaryAssister);
+                }
+                catch (Exception ex) {
+                    Logging.LogError($"Error in {nameof(MatchStatistics_RecordGoal_Patch)} Prefix().\n{ex}", ServerConfig);
+                }
             }
         }
 
@@ -2314,59 +2592,22 @@ namespace oomtm450PuckMod_Ruleset {
                     if (!ServerFunc.IsDedicatedServer() || !Logic)
                         return true;
 
-                    // No goal if goalie interference.
-                    if (IsGoalieInt(byTeam)) {
-                        CallGoalieInt(byTeam);
-                        return false;
+                    // The goals that are not allowed by the rules are stopped in StandardGameMode_HandlePuckEnterGoal_Patch.
+                    bool isOwnGoal = !goalPlayer;
+                    if (isOwnGoal) {
+                        Player ownGoalPlayer = PlayerRegistry.GetPlayerBySteamId(_lastPlayerOnPuckTipIncludedSteamId[TeamFunc.GetOtherTeam(byTeam)]);
+                        if (ownGoalPlayer)
+                            SystemChatMessages.Add($"OWN GOAL BY #{ownGoalPlayer.Number} {ownGoalPlayer.Username}");
                     }
 
-                    if (goalPlayer != null) {
-                        // No goal if offside or high stick or penalty.
-                        if (PenaltyModule.PenaltyToBeCalled[byTeam]) {
-                            CallPenalty(byTeam);
-                            return false;
-                        }
+                    // The last player on the puck gets the goal. If own goal, add goal attribution to last player on puck on the scoring team.
+                    GameModeFunc.ApplyGoalAttribution(_lastPlayerOnPuckTipIncludedSteamId[byTeam], ref goalPlayer, ref assistPlayer, ref secondAssistPlayer);
 
-                        if (IsHighStick(byTeam, true)) {
-                            CallHighStick(byTeam);
-                            return false;
-                        }
-
-                        if (IsOffside(byTeam)) {
-                            CallOffside(byTeam, null, false);
-                            return false;
-                        }
-
-                        Player lastTouchPlayerTipIncluded = PlayerManager.Instance.GetPlayers().Where(x => x.SteamId.Value.ToString() == _lastPlayerOnPuckTipIncludedSteamId[byTeam]).FirstOrDefault();
-                        if (lastTouchPlayerTipIncluded != null && lastTouchPlayerTipIncluded.SteamId.Value.ToString() != goalPlayer.SteamId.Value.ToString()) {
-                            secondAssistPlayer = assistPlayer;
-                            assistPlayer = goalPlayer;
-                            goalPlayer = PlayerManager.Instance.GetPlayers().Where(x => x.SteamId.Value.ToString() == _lastPlayerOnPuckTipIncludedSteamId[byTeam]).FirstOrDefault();
-
-                            while (assistPlayer != null && assistPlayer.SteamId.Value.ToString() == goalPlayer.SteamId.Value.ToString()) {
-                                assistPlayer = secondAssistPlayer;
-                                secondAssistPlayer = null;
-                            }
-
-                            if (secondAssistPlayer != null && (secondAssistPlayer.SteamId.Value.ToString() == assistPlayer.SteamId.Value.ToString() || secondAssistPlayer.SteamId.Value.ToString() == goalPlayer.SteamId.Value.ToString()))
-                                secondAssistPlayer = null;
-                        }
-                        SendSOGDuringGoal(goalPlayer);
-                        RecordGoalStatus(byTeam, puck, GameManager.Instance.Tick, GameManager.Instance.Period, GameManager.Instance.BlueScore, GameManager.Instance.RedScore,
-                            GameManager.Instance.IsOvertime);
-                        return true;
-                    }
-
-                    // If own goal, add goal attribution to last player on puck on the other team.
-                    Player ownGoalPlayer = PlayerManager.Instance.GetPlayerBySteamId(_lastPlayerOnPuckTipIncludedSteamId[TeamFunc.GetOtherTeam(byTeam)]);
-                    SystemChatMessages.Add($"OWN GOAL BY #{ownGoalPlayer.Number.Value} {ownGoalPlayer.Username.Value}");
-                    goalPlayer = PlayerManager.Instance.GetPlayers().Where(x => x.SteamId.Value.ToString() == _lastPlayerOnPuckTipIncludedSteamId[byTeam]).FirstOrDefault();
-
-                    if (goalPlayer != null)
+                    if (goalPlayer)
                         SendSOGDuringGoal(goalPlayer);
 
-                    RecordGoalStatus(byTeam, puck, GameManager.Instance.Tick, GameManager.Instance.Period, GameManager.Instance.BlueScore, GameManager.Instance.RedScore,
-                        GameManager.Instance.IsOvertime);
+                    RecordGoalStatus(byTeam, puck, Managers.Game.Tick, Managers.Game.Period, Managers.Game.BlueScore, Managers.Game.RedScore,
+                        Managers.Game.IsOvertime);
                 }
                 catch (Exception ex) {
                     Logging.LogError($"Error in {nameof(BaseGameMode_ScoreGoal_Patch)} Prefix().\n{ex}", ServerConfig);
@@ -2389,14 +2630,14 @@ namespace oomtm450PuckMod_Ruleset {
                         return;
 
                     // If this game is not started or faceoff is on the default dot (center), do not use the patch.
-                    if (GameManager.Instance.Phase != GamePhase.FaceOff || !ServerConfig.Faceoff.UseCustomFaceoff)
+                    if (Managers.Game.Phase != GamePhase.FaceOff || !ServerConfig.Faceoff.UseCustomFaceoff)
                         return;
 
                     if (!__instance)
                         return;
 
                     // Reteleport player on faceoff to the correct faceoff.
-                    string playerSteamId = __instance.SteamId.Value.ToString();
+                    string playerSteamId = __instance.SteamId;
                     if (!PenaltyModule.PenalizedPlayers.TryGetValue(playerSteamId, out LockList<Penalty> penalties) || penalties.Count == 0) {
                         var claimedPositions = GetClaimedPositions(__instance.Team);
                         string newFaceoffPosition = PenaltyModule.GetPlayerPositionForFaceoff(__instance.PlayerPosition.Name, __instance.Team, NextFaceoffSpot,
@@ -2428,7 +2669,7 @@ namespace oomtm450PuckMod_Ruleset {
                     if (ServerFunc.IsDedicatedServer())
                         return true;
 
-                    string playerSteamId = __instance.SteamId.Value.ToString();
+                    string playerSteamId = __instance.SteamId;
                     if (PenaltyModule.PenalizedPlayers.TryGetValue(playerSteamId, out LockList<Penalty> penalties) && penalties.Count != 0)
                         return false;
                 }
@@ -2449,7 +2690,7 @@ namespace oomtm450PuckMod_Ruleset {
             public static void Postfix() {
                 try {
                     // If this is the server, do not use the patch.
-                    if (ServerFunc.IsDedicatedServer() || !NetworkManager.Singleton.IsConnectedClient || NetworkManager.Singleton == null || NetworkManager.Singleton.CustomMessagingManager == null)
+                    if (ServerFunc.IsDedicatedServer() || NetworkManager.Singleton == null || !NetworkManager.Singleton.IsConnectedClient || NetworkManager.Singleton.CustomMessagingManager == null)
                         return;
 
                     if (!_hasRegisteredWithNamedMessageHandler || !_serverHasResponded) {
@@ -2503,14 +2744,14 @@ namespace oomtm450PuckMod_Ruleset {
                         else
                             tickToUse = _periodTickRemaining;
 
-                        Logging.Log($"Time remaining : {tickToUse}, stoppage {(phase == GamePhase.Play ? "off" : "on")}, reason {phase}, B {GameManager.Instance.GameState.Value.BlueScore} - R {GameManager.Instance.GameState.Value.RedScore}, P{GameManager.Instance.Period}", ServerConfig);
+                        Logging.Log($"Time remaining : {tickToUse}, stoppage {(phase == GamePhase.Play ? "off" : "on")}, reason {phase}, B {Managers.Game.BlueScore} - R {Managers.Game.RedScore}, P{Managers.Game.Period}", ServerConfig);
                     }
 
                     if (phase != GamePhase.PreGame)
                         return;
 
                     if (NextFaceoffSpot != FaceoffSpot.Center && Logic) {
-                        foreach (Player player in PlayerManager.Instance.GetPlayers()) {
+                        foreach (Player player in PlayerRegistry.GetPlayers()) {
                             if (player.PlayerPosition && player.PlayerBody) {
                                 player.PlayerBody.Server_Teleport(player.PlayerPosition.transform.position, player.PlayerPosition.transform.rotation);
                                 PlayersToTeleport.Add(new PlayerWithCoordinate { Player = player, Position = player.PlayerPosition.transform.position, Rotation = player.PlayerPosition.transform.rotation, });
@@ -2537,12 +2778,12 @@ namespace oomtm450PuckMod_Ruleset {
         }
 
         /// <summary>
-        /// Class that patches the AddChatMessage event from UIChat.
+        /// Class that patches the AddChatMessage event from ChatManager.
         /// </summary>
-        [HarmonyPatch(typeof(UIChat), nameof(UIChat.AddChatMessage))]
-        public class UIChat_AddChatMessage_Patch {
+        [HarmonyPatch(typeof(ChatManager), nameof(ChatManager.AddChatMessage))]
+        public class ChatManager_AddChatMessage_Patch {
             [HarmonyPrefix]
-            public static bool Prefix(ChatMessage chatMessage, Units units, bool filterProfanity) {
+            public static bool Prefix(ChatMessage chatMessage) {
                 try {
                     // If this is the server or server doesn't use the mod, do not use the patch.
                     if (ServerFunc.IsDedicatedServer() || !_serverHasResponded)
@@ -2554,7 +2795,7 @@ namespace oomtm450PuckMod_Ruleset {
                         return false;
                 }
                 catch (Exception ex) {
-                    Logging.LogError($"Error in {nameof(UIChat_AddChatMessage_Patch)} Prefix().\n{ex}", ClientConfig);
+                    Logging.LogError($"Error in {nameof(ChatManager_AddChatMessage_Patch)} Prefix().\n{ex}", ClientConfig);
                 }
 
                 return true;
@@ -2573,7 +2814,7 @@ namespace oomtm450PuckMod_Ruleset {
                     if (ServerFunc.IsDedicatedServer())
                         return true;
 
-                    if (PenLabelUI.PenaltyTimers.Select(x => x.SteamId).Contains(PlayerManager.Instance.GetLocalPlayer().SteamId.Value.ToString()))
+                    if (IsLocalPlayerPenalized())
                         return false;
                 }
                 catch (Exception ex) {
@@ -2596,7 +2837,7 @@ namespace oomtm450PuckMod_Ruleset {
                     if (ServerFunc.IsDedicatedServer())
                         return true;
 
-                    if (PenLabelUI.PenaltyTimers.Select(x => x.SteamId).Contains(PlayerManager.Instance.GetLocalPlayer().SteamId.Value.ToString()))
+                    if (IsLocalPlayerPenalized())
                         return false;
                 }
                 catch (Exception ex) {
@@ -2619,7 +2860,7 @@ namespace oomtm450PuckMod_Ruleset {
                     if (ServerFunc.IsDedicatedServer())
                         return true;
 
-                    if (PenLabelUI.PenaltyTimers.Select(x => x.SteamId).Contains(PlayerManager.Instance.GetLocalPlayer().SteamId.Value.ToString()))
+                    if (IsLocalPlayerPenalized())
                         return false;
                 }
                 catch (Exception ex) {
@@ -2631,31 +2872,32 @@ namespace oomtm450PuckMod_Ruleset {
         }
 
         /// <summary>
-        /// Class that patches the PlayNotificationSound method from UIManager.
+        /// Class that patches the Play method from UISoundPlayer.
+        /// Used to mute the notification sound of the chat when a referee signal has just been shown or hidden.
         /// </summary>
-        [HarmonyPatch(typeof(UIManager), nameof(UIManager.PlayNotificationSound))]
-        public class UIManager_PlayNotificationSound_Patch {
+        [HarmonyPatch(typeof(UISoundPlayer), "Play")]
+        public class UISoundPlayer_Play_Patch {
             [HarmonyPrefix]
-            public static bool Prefix() {
+            public static bool Prefix(UISound sound) {
                 try {
-                    // If this is the server, do not use the patch.
-                    if (ServerFunc.IsDedicatedServer() || _refSignalsBlueTeam == null || _refSignalsRedTeam == null)
+                    // If this is the server or not the notification sound, do not use the patch.
+                    if (sound != UISound.Notification || ServerFunc.IsDedicatedServer() || _refSignalsBlueTeam == null || _refSignalsRedTeam == null)
                         return true;
 
-                    if (_refSignalsBlueTeam.WasJustShownOrHidden) {
-                        _refSignalsBlueTeam.WasJustShownOrHidden = false;
-                        _refSignalsRedTeam.WasJustShownOrHidden = false;
+                    if (_refSignalsBlueTeam.WasJustShownOrHidden == 1) {
+                        _refSignalsBlueTeam.WasJustShownOrHidden = 0;
+                        _refSignalsRedTeam.WasJustShownOrHidden = 0;
                         return false;
                     }
 
-                    if (_refSignalsRedTeam.WasJustShownOrHidden) {
-                        _refSignalsBlueTeam.WasJustShownOrHidden = false;
-                        _refSignalsRedTeam.WasJustShownOrHidden = false;
+                    if (_refSignalsRedTeam.WasJustShownOrHidden == 1) {
+                        _refSignalsBlueTeam.WasJustShownOrHidden = 0;
+                        _refSignalsRedTeam.WasJustShownOrHidden = 0;
                         return false;
                     }
                 }
                 catch (Exception ex) {
-                    Logging.LogError($"Error in {nameof(UIManager_PlayNotificationSound_Patch)} Prefix().\n{ex}", ServerConfig);
+                    Logging.LogError($"Error in {nameof(UISoundPlayer_Play_Patch)} Prefix().\n{ex}", ServerConfig);
                 }
 
                 return true;
@@ -2694,7 +2936,7 @@ namespace oomtm450PuckMod_Ruleset {
                     if (!ServerFunc.IsDedicatedServer())
                         return;
 
-                    UnpauseGame(__instance.GameState.Value.Phase, false);
+                    UnpauseGame(__instance.Phase, false);
                 }
                 catch (Exception ex) {
                     Logging.LogError($"Error in {nameof(GameManager_Server_StartTicking_Patch)} Postfix().\n{ex}", ClientConfig);
@@ -2810,11 +3052,42 @@ namespace oomtm450PuckMod_Ruleset {
             _harmony.Patch(typeof(Stick).GetMethod("Server_ApplyFeedbackForces", BindingFlags.NonPublic | BindingFlags.Instance), new HarmonyMethod(typeof(Stick_Server_ApplyFeedbackForces_Patch).GetMethod("Prefix")));
         }
 
+        private static void HandleStickBodyResult(StickBodyResult sbr) {
+            if (sbr.IsHooking)
+                PenaltyModule.GivePenalty(PenaltyType.Hooking, sbr.Attacker, sbr.Victim.SteamId);
+            else if (sbr.IsHighStick)
+                PenaltyModule.GivePenalty(PenaltyType.HighStick, sbr.Attacker, sbr.Victim.SteamId);
+        }
+
+        /// <summary>
+        /// Function that returns true if the local player has a penalty (pending or being served). Client-side only.
+        /// </summary>
+        /// <returns>Bool, true if the local player is penalized.</returns>
+        private static bool IsLocalPlayerPenalized() {
+            Player localPlayer = PlayerRegistry.LocalPlayer;
+            if (!localPlayer)
+                return false;
+
+            return _clientPenalizedPlayersSteamId.Contains(localPlayer.SteamId);
+        }
+
+        /// <summary>
+        /// Function that returns the number of milliseconds since the last faceoff started.
+        /// </summary>
+        /// <returns>Double, milliseconds since the last faceoff or double.MaxValue if there has been no faceoff yet.</returns>
+        internal static double GetMillisecondsSinceLastFaceoff() {
+            FaceoffState lastFaceoff = Faceoffs.LastOrDefault();
+            if (lastFaceoff == null)
+                return double.MaxValue;
+
+            return (DateTime.UtcNow - lastFaceoff.DateTime).TotalMilliseconds;
+        }
+
         private static void ResetGame(bool resetRefSteamIds = false) {
             NextFaceoffSpot = FaceoffSpot.Center;
             _lastStoppageReason = Rule.None;
             _periodTickRemaining = -1;
-            _faceoffs.Clear();
+            Faceoffs.Clear();
 
             foreach (PlayerTeam key in new List<PlayerTeam>(_goals.Keys))
                 _goals[key] = new LockList<FaceoffState>();
@@ -2843,15 +3116,24 @@ namespace oomtm450PuckMod_Ruleset {
         }
 
         private static bool IsAdmin(ulong clientId) {
-            Player player = PlayerManager.Instance.GetPlayerByClientId(clientId);
+            Player player = PlayerRegistry.GetPlayerByClientId(clientId);
             if (player == null || !player)
                 return false;
 
-            return IsAdmin(player.SteamId.Value.ToString());
+            return IsAdmin(player.SteamId);
         }
 
         private static bool IsAdmin(string steamId) {
-            return ServerManager.Instance.AdminManager.IsSteamIdAdmin(steamId);
+            if (string.IsNullOrEmpty(steamId))
+                return false;
+
+            AdminManager adminManager = Managers.Get<AdminManager>();
+            if (adminManager == null)
+                return false;
+
+            // The game considers client Id 0 (the host) as an admin, so never use it for a player that was not found.
+            Player player = PlayerRegistry.GetPlayerBySteamId(steamId);
+            return adminManager.IsServerAdmin(player ? player.OwnerClientId : ulong.MaxValue, steamId);
         }
 
         private static void SendChat(Rule rule, PlayerTeam team, bool called, bool off = false, Player referee = null, string prepend = "") {
@@ -2865,7 +3147,7 @@ namespace oomtm450PuckMod_Ruleset {
             else
                 teamPart = $" {team.ToString().ToUpperInvariant()} TEAM";
 
-            SystemChatMessages.Add($"{prepend}{ruleStr}{teamPart}" + (called ? (" CALLED" + (off ? " OFF" : "")) : "") + (referee != null ? $" BY #{referee.Number.Value} {referee.Username.Value}" : ""));
+            SystemChatMessages.Add($"{prepend}{ruleStr}{teamPart}" + (called ? (" CALLED" + (off ? " OFF" : "")) : "") + (referee != null ? $" BY #{referee.Number} {referee.Username}" : ""));
         }
 
         private static void WarnCall(bool active, PlayerTeam team, Rule rule) {
@@ -2904,15 +3186,42 @@ namespace oomtm450PuckMod_Ruleset {
             WarnCall(active, team, Rule.HighStick);
         }
 
-        private static void ResetIcings() {
+        private static void ResetIcing(PlayerTeam team, bool removeIsActive = false) {
+            _isIcingPossible[team] = new IcingObject();
+            if (removeIsActive)
+                _isIcingActive[team] = false;
+            _isIcingActiveTimers[team].Change(Timeout.Infinite, Timeout.Infinite);
+        }
+
+        private static void ResetIcings(bool removeIsActive = false) {
             foreach (PlayerTeam key in new List<PlayerTeam>(_isIcingPossible.Keys))
-                _isIcingPossible[key] = new IcingObject();
+                ResetIcing(key, removeIsActive);
+        }
 
-            foreach (PlayerTeam key in new List<PlayerTeam>(_isIcingActive.Keys))
-                _isIcingActive[key] = false;
-
-            foreach (PlayerTeam key in new List<PlayerTeam>(_isIcingActiveTimers.Keys))
-                _isIcingActiveTimers[key].Change(Timeout.Infinite, Timeout.Infinite);
+        /// <summary>
+        /// Method that applies the icing logic when a stick touches the puck.
+        /// Runs for every type of touch (tip, possession or normal touch) : a defending skater calls an active icing, a defending goalie waives it,
+        /// the icing team cancels it, then the icings are reset.
+        /// </summary>
+        /// <param name="player">Player, owner of the stick that touched the puck.</param>
+        private static void IcingLogicOnStickTouch(Player player) {
+            PlayerTeam otherTeam = TeamFunc.GetOtherTeam(player.Team);
+            if (IsIcing(otherTeam)) {
+                if (!Codebase.PlayerFunc.IsGoalie(player)) {
+                    CallIcing(otherTeam);
+                    ResetIcings();
+                }
+                else {
+                    WarnIcing(false, otherTeam);
+                    ResetIcings(true);
+                }
+            }
+            else if (IsIcing(player.Team)) {
+                WarnIcing(false, player.Team);
+                ResetIcings(true);
+            }
+            else
+                ResetIcings();
         }
 
         private static void ResetIcingCallback(object stateInfo) {
@@ -2935,6 +3244,9 @@ namespace oomtm450PuckMod_Ruleset {
         private static void ResetInt() {
             foreach (PlayerTeam key in new List<PlayerTeam>(_goalieIntTimer.Keys))
                 _goalieIntTimer[key] = null;
+
+            foreach (PlayerTeam key in new List<PlayerTeam>(_goalieIntFirstPushTimer.Keys))
+                _goalieIntFirstPushTimer[key] = null;
 
             _lastForceOnPlayer = 0;
             _lastForceOnPlayerPlayerSteamId = "";
@@ -2965,7 +3277,7 @@ namespace oomtm450PuckMod_Ruleset {
             if (clearViolations)
                 _puckValidator?.ClearViolations();
 
-            ResetIcings();
+            ResetIcings(true);
             ResetHighSticks();
 
             NetworkCommunication.SendDataToAll(SoundsSystem.PLAY_SOUND, SoundsSystem.FormatSoundStrForCommunication(SoundsSystem.WHISTLE),
@@ -2984,7 +3296,7 @@ namespace oomtm450PuckMod_Ruleset {
                     else
                         musicToPlay = SoundsSystem.FACEOFF_MUSIC;
 
-                    EventManager.TriggerEvent(Codebase.Constants.SOUNDS_MOD_NAME, new Dictionary<string, object> { { SoundsSystem.PLAY_SOUND, musicToPlay } });
+                    ModEvents.TriggerEvent(Codebase.Constants.SOUNDS_MOD_NAME, new Dictionary<string, object> { { SoundsSystem.PLAY_SOUND, musicToPlay } });
                     if (!NetworkCommunication.GetDataNamesToIgnore().Contains(SoundsSystem.PLAY_SOUND))
                         Logging.Log($"Sent data \"{SoundsSystem.PLAY_SOUND}\" ({musicToPlay}) to {Codebase.Constants.SOUNDS_MOD_NAME}.", ServerConfig);
                 }
@@ -2994,36 +3306,45 @@ namespace oomtm450PuckMod_Ruleset {
             }
 
             if (setRemainingPeriodTick)
-                _periodTickRemaining = GameManager.Instance.Tick;
+                _periodTickRemaining = Managers.Game.Tick;
 
             if (ServerConfig.LogPhaseChangeAndStoppage)
-                Logging.Log($"Time remaining : {_periodTickRemaining}, stoppage on, reason ruleset_faceoff, B {GameManager.Instance.GameState.Value.BlueScore} - R {GameManager.Instance.GameState.Value.RedScore}, P{GameManager.Instance.Period}", ServerConfig);
+                Logging.Log($"Time remaining : {_periodTickRemaining}, stoppage on, reason ruleset_faceoff, B {Managers.Game.BlueScore} - R {Managers.Game.RedScore}, P{Managers.Game.Period}", ServerConfig);
 
             PauseGame();
 
             if (millisecondsPauseMin != int.MaxValue && millisecondsPauseMax != int.MaxValue) {
-                _ = Task.Run(() => {
-                    Thread.Sleep(new System.Random().Next(millisecondsPauseMin, millisecondsPauseMax + 1));
+                _ = Task.Run(async () => {
+                    await Task.Delay(new System.Random().Next(millisecondsPauseMin, millisecondsPauseMax + 1));
                     _doFaceoff = true;
                 });
             }
         }
 
+        /// <summary>
+        /// Method that creates the faceoff puck validator, used for automatic and referee called faceoff violations.
+        /// </summary>
+        private static void CreatePuckValidator() {
+            GameObject puckValidatorObj = new GameObject("FaceOffPuckValidator");
+            _puckValidator = puckValidatorObj.AddComponent<FaceOffPuckValidator>();
+            UnityEngine.Object.DontDestroyOnLoad(puckValidatorObj);
+        }
+
         private static void PostDoFaceoff() {
             _doFaceoff = false;
 
-            UnpauseGame(GameManager.Instance.Phase);
-            if (GameManager.Instance.Phase != GamePhase.Play)
+            UnpauseGame(Managers.Game.Phase);
+            if (Managers.Game.Phase != GamePhase.Play)
                 return;
 
             ChangedPhase = true;
-            GameManager.Instance.Server_SetGameState(GamePhase.FaceOff, _faceoffDuration);
+            Managers.Game.Server_SetGameState(GamePhase.FaceOff, FaceoffDuration);
 
             if (ServerConfig.Faceoff.ResetPlayersOnFaceoff) {
-                foreach (Player player in PlayerManager.Instance.GetSpawnedPlayers()) {
-                    player.PlayerBody.Stamina.Value = 1f;
-                    player.PlayerBody.OnStandUp();
-                    player.PlayerBody.Speed.Value = 0;
+                foreach (Player player in Codebase.PlayerFunc.GetSpawnedPlayers()) {
+                    player.PlayerBody.Server_SetStamina(1f);
+                    player.PlayerBody.Server_StandUp();
+                    player.PlayerBody.Server_SetSpeed(0);
                 }
             }
         }
@@ -3104,24 +3425,34 @@ namespace oomtm450PuckMod_Ruleset {
         private static bool IsIcingPossible(Puck puck, PlayerTeam team, bool checkPossibleTime = true) {
             IcingObject icingObj = _isIcingPossible[team];
 
-            if (!IsIcingEnabled(team) || icingObj.Watch == null || icingObj.AnyPlayersBehindHashmarks || !puck || !puck.Rigidbody)
+            if (!IsIcingEnabled(team)
+                || icingObj.Watch == null
+                || !puck
+                || !puck.Rigidbody)
                 return false;
+
+            PlayerTeam otherTeam = TeamFunc.GetOtherTeam(team);
+
+            if ((ServerConfig.Icing.SkaterBehindHashmarksCancelsIcing && icingObj.AnySkaterBehindHashmarks) ||
+                (ServerConfig.Icing.GoalieOutOfCreaseCancelsIcing && !IsGoalieInHisCrease(otherTeam))) {
+                ResetIcing(team);
+                return false;
+            }
 
             if (!checkPossibleTime)
                 return true;
             else {
                 float maxPossibleTime = (ServerConfig.Icing.MaxPossibleTime[_puckZoneLastTouched] * _arenaScaleZ) * icingObj.Delta;
 
-                if (!icingObj.DeltaHasBeenChecked && ++icingObj.FrameCheck > ((float)ServerManager.Instance.ServerConfig.tickRate)) {
+                if (!icingObj.DeltaHasBeenChecked && ++icingObj.FrameCheck > ((float)Managers.Server.ServerConfig.tickRate)) {
                     icingObj.DeltaHasBeenChecked = true;
 
-                    PlayerTeam otherTeam = TeamFunc.GetOtherTeam(team);
                     List<Codebase.Zone> otherTeamZones = ZoneFunc.GetTeamZones(otherTeam, true);
                     List<string> otherTeamPlayersSteamId = _playersZone.Where(x => x.Value.Team == otherTeam && x.Value.Zone == otherTeamZones[0]).Select(x => x.Key).ToList();
 
                     if (otherTeamPlayersSteamId.Count != 0 && puck.Rigidbody.transform.position.y < ServerConfig.Icing.DeferredMaxHeight + ArenaOffsetY && puck.Speed < puck.MaxSpeed / 1.6f) {
                         foreach (string playerSteamId in otherTeamPlayersSteamId) {
-                            Player player = PlayerManager.Instance.GetPlayerBySteamId(playerSteamId);
+                            Player player = PlayerRegistry.GetPlayerBySteamId(playerSteamId);
                             if (player == null || !player || !player.IsCharacterSpawned)
                                 continue;
 
@@ -3150,7 +3481,15 @@ namespace oomtm450PuckMod_Ruleset {
             if (watch == null)
                 return false;
 
-            return watch.ElapsedMilliseconds < ServerConfig.GInt.PushNoGoalMilliseconds;
+            if (watch.ElapsedMilliseconds >= ServerConfig.GInt.PushNoGoalMilliseconds)
+                return false;
+
+            // If the goal is scored right after the first push on the goalie, the push couldn't have affected the play, so the goal counts.
+            Stopwatch firstPushWatch = _goalieIntFirstPushTimer[team];
+            if (firstPushWatch != null && firstPushWatch.ElapsedMilliseconds < ServerConfig.GInt.PushGoalGraceMilliseconds)
+                return false;
+
+            return true;
         }
 
         private static bool IsGoalieIntEnabled(PlayerTeam team) {
@@ -3160,41 +3499,73 @@ namespace oomtm450PuckMod_Ruleset {
                 return ServerConfig.GInt.RedTeam;
         }
 
+        private static bool IsGoalieInHisCrease(PlayerTeam team) {
+            Player goalie = PlayerRegistry.GetPlayersByTeam(team).Where(x => Codebase.PlayerFunc.IsPlayerPlaying(x) && Codebase.PlayerFunc.IsGoalie(x)).FirstOrDefault();
+            if (goalie == null || !goalie)
+                return true;
+
+            return IsGoalieInHisCrease(goalie);
+        }
+
+        private static bool IsGoalieInHisCrease(Player goalie) {
+            double startX, endX, startZ, endZ;
+            if (goalie.Team == PlayerTeam.Blue) {
+                (startX, endX) = ZoneFunc.ICE_X_POSITIONS[IceElement.BlueTeam_BluePaint];
+                (startZ, endZ) = ZoneFunc.ICE_Z_POSITIONS[IceElement.BlueTeam_BluePaint];
+            }
+            else {
+                (startX, endX) = ZoneFunc.ICE_X_POSITIONS[IceElement.RedTeam_BluePaint];
+                (startZ, endZ) = ZoneFunc.ICE_Z_POSITIONS[IceElement.RedTeam_BluePaint];
+            }
+
+            bool goalieIsInHisCrease = true;
+            float adjustedGoalieRadius = ServerConfig.GInt.GoalieRadius;
+            if (goalie.PlayerBody.Rigidbody.transform.position.x + adjustedGoalieRadius < startX ||
+                goalie.PlayerBody.Rigidbody.transform.position.x - adjustedGoalieRadius > endX ||
+                goalie.PlayerBody.Rigidbody.transform.position.z + adjustedGoalieRadius < startZ ||
+                goalie.PlayerBody.Rigidbody.transform.position.z - adjustedGoalieRadius > endZ) {
+                goalieIsInHisCrease = false;
+            }
+
+            return goalieIsInHisCrease;
+        }
+
+        /// <summary>
+        /// Function that returns true if the game has a player of the scoring team to give the goal to.
+        /// </summary>
+        /// <param name="gameMode">Object, game mode that received the goal.</param>
+        /// <param name="puck">Puck, puck that entered the goal.</param>
+        /// <param name="byTeam">PlayerTeam, team that scored.</param>
+        /// <returns>Bool, true if the goal is credited to a player of the scoring team (false for an own goal).</returns>
+        private static bool HasGoalCredits(object gameMode, Puck puck, PlayerTeam byTeam) {
+            PuckStatistics puckStatistics = GameModeFunc.GetPuckStatistics(gameMode);
+            if (puckStatistics != null && puck)
+                return puckStatistics.GetGoalCredits(puck, byTeam).Count != 0;
+
+            return GameModeFunc.FindPlayerBySteamId(_lastPlayerOnPuckTipIncludedSteamId[byTeam]) != null;
+        }
+
+        /// <summary>
+        /// Method that removes the goal and assists credits of a team for a puck.
+        /// </summary>
+        /// <param name="team">PlayerTeam, team that loses its credits.</param>
+        /// <param name="puck">Puck, puck to remove the credits from. Null to use the puck of the game.</param>
         private static void ResetGoalAndAssistAttribution(PlayerTeam team, Puck puck = null) {
             try {
-                NetworkList<NetworkObjectCollision> buffer = GetPuckBuffer(puck) ?? throw new NullReferenceException("Buffer field is null !!!");
-
-                List<NetworkObjectCollision> collisionToRemove = new List<NetworkObjectCollision>();
-                foreach (NetworkObjectCollision collision in buffer) {
-                    if (!collision.NetworkObjectReference.TryGet(out NetworkObject networkObject, null))
-                        continue;
-
-                    networkObject.TryGetComponent<PlayerBody>(out PlayerBody playerBody);
-                    if (playerBody && playerBody.Player.Team == team)
-                        collisionToRemove.Add(collision);
-                    else {
-                        networkObject.TryGetComponent<Stick>(out Stick stick);
-                        if (stick && stick.Player.Team == team)
-                            collisionToRemove.Add(collision);
-                    }
+                if (puck == null) {
+                    puck = PuckRegistry.GetPuck();
+                    if (!puck)
+                        return;
                 }
 
-                foreach (NetworkObjectCollision collision in collisionToRemove)
-                    buffer.Remove(collision);
+                if (!GameModeFunc.RemoveGoalCredits(puck, team) && !_goalCreditsErrorLogged) {
+                    _goalCreditsErrorLogged = true;
+                    Logging.LogError($"The goal credits of the game mode were not found in {nameof(ResetGoalAndAssistAttribution)}.", ServerConfig);
+                }
             }
             catch (Exception ex) {
                 Logging.LogError($"Error in {nameof(ResetGoalAndAssistAttribution)}.\n{ex}", ServerConfig);
             }
-        }
-
-        private static NetworkList<NetworkObjectCollision> GetPuckBuffer(Puck puck = null) {
-            if (puck == null) {
-                puck = PuckManager.Instance.GetPuck();
-                if (!puck)
-                    return null;
-            }
-
-            return puck.NetworkObjectCollisionRecorder.Buffer;
         }
 
         private static void IcingStaminaDrain() {
@@ -3213,7 +3584,7 @@ namespace oomtm450PuckMod_Ruleset {
                     staminaDrainDivisionAmount *= ServerConfig.Icing.StaminaDrainDivisionAmount - ServerConfig.Icing.StaminaDrainDivisionAmountPenaltyDelta;
             }
 
-            foreach (Player player in PlayerManager.Instance.GetPlayersByTeam(icingTeam)) {
+            foreach (Player player in PlayerRegistry.GetPlayersByTeam(icingTeam)) {
                 if (!Codebase.PlayerFunc.IsPlayerPlaying(player))
                     continue;
 
@@ -3227,13 +3598,13 @@ namespace oomtm450PuckMod_Ruleset {
                             staminaDrainDivisionAmountGoalie *= ServerConfig.Icing.StaminaDrainDivisionAmountGoalie - ServerConfig.Icing.StaminaDrainDivisionAmountPenaltyDeltaGoalie;
                     }
 
-                    player.PlayerBody.Stamina.Value = 1f / staminaDrainDivisionAmountGoalie;
+                    player.PlayerBody.Server_SetStamina(1f / staminaDrainDivisionAmountGoalie);
 
-                    if (!!ServerConfig.Icing.StaminaDrain)
+                    if (!ServerConfig.Icing.StaminaDrain)
                         break;
                 }
                 else if (ServerConfig.Icing.StaminaDrain)
-                    player.PlayerBody.Stamina.Value = 1f / staminaDrainDivisionAmount;
+                    player.PlayerBody.Server_SetStamina(1f / staminaDrainDivisionAmount);
             }
         }
         #endregion
@@ -3259,7 +3630,7 @@ namespace oomtm450PuckMod_Ruleset {
                             if (_paused)
                                 PenaltyModule.PausePenalties();
                             else {
-                                if (GameManager.Instance.Phase == GamePhase.Play)
+                                if (Managers.Game.Phase == GamePhase.Play)
                                     PenaltyModule.UnpausePenalties();
                             }
                             break;
@@ -3276,7 +3647,7 @@ namespace oomtm450PuckMod_Ruleset {
                             break;
 
                         case "dive":
-                            if (Paused || GameManager.Instance.Phase != GamePhase.Play)
+                            if (Paused || Managers.Game.Phase != GamePhase.Play)
                                 break;
 
                             KeyValuePair<string, object> extraMessageKvp = message.ElementAt(1);
@@ -3289,7 +3660,7 @@ namespace oomtm450PuckMod_Ruleset {
 
                             DateTime getUpTime;
                             if (divingValue == int.MinValue)
-                                getUpTime = now + TimeSpan.FromMilliseconds(2750d);
+                                getUpTime = now + TimeSpan.FromMilliseconds(2000d);
                             else if (divingValue == int.MaxValue)
                                 getUpTime = now + TimeSpan.FromMilliseconds(60000d);
                             else
@@ -3301,13 +3672,13 @@ namespace oomtm450PuckMod_Ruleset {
                                 break;
 
                             if (divingValue != int.MinValue && _playersLastSlipDateTime.TryGetValue(value, out DateTime playerLastSlipTime) && (now - playerLastSlipTime).TotalMilliseconds < ServerConfig.Penalty.EmbellishmentMillisecondsThreshold && (now - playerLastSlipTime).TotalMilliseconds > 50 && new System.Random().Next(0, ServerConfig.Penalty.EmbellishmentChancePercInverse) == 0) {
-                                Player penalizedPlayer = PlayerManager.Instance.GetPlayerBySteamId(value);
+                                Player penalizedPlayer = PlayerRegistry.GetPlayerBySteamId(value);
                                 if (penalizedPlayer != null && penalizedPlayer && penalizedPlayer.IsCharacterSpawned && !Codebase.PlayerFunc.IsGoalie(penalizedPlayer)) {
                                     PenaltyModule.GivePenalty(PenaltyType.Embellishment, penalizedPlayer);
 
                                     if (_playersWasLastHitWithoutPuckTime.TryGetValue(value, out (string SteamId, DateTime DateTime) playerWasHitBy) && (now - playerWasHitBy.DateTime).TotalMilliseconds < ServerConfig.Penalty.RoughingMillisecondsThreshold && new System.Random().Next(0, ServerConfig.Penalty.RoughingChancePercInverse) == 0) {
                                         if (!PenaltyModule.PenalizedPlayers.TryGetValue(playerWasHitBy.SteamId, out LockList<Penalty> penaltyList) || penaltyList.Count == 0) {
-                                            Player roughingPenalizedPlayer = PlayerManager.Instance.GetPlayerBySteamId(playerWasHitBy.SteamId);
+                                            Player roughingPenalizedPlayer = PlayerRegistry.GetPlayerBySteamId(playerWasHitBy.SteamId);
                                             if (Codebase.PlayerFunc.IsPlayerPlaying(roughingPenalizedPlayer) && !Codebase.PlayerFunc.IsGoalie(roughingPenalizedPlayer))
                                                 PenaltyModule.GivePenalty(PenaltyType.Roughing, roughingPenalizedPlayer, value);
                                         }
@@ -3315,7 +3686,7 @@ namespace oomtm450PuckMod_Ruleset {
 
                                     if (_playersWasLastChargedTime.TryGetValue(value, out (string SteamId, DateTime DateTime) playerWasChargedBy) && (now - playerWasChargedBy.DateTime).TotalMilliseconds < ServerConfig.Penalty.RoughingMillisecondsThreshold && new System.Random().Next(0, ServerConfig.Penalty.RoughingChancePercInverse) == 0) {
                                         if (!PenaltyModule.PenalizedPlayers.TryGetValue(playerWasChargedBy.SteamId, out LockList<Penalty> penaltyList) || penaltyList.Count == 0) {
-                                            Player roughingPenalizedPlayer = PlayerManager.Instance.GetPlayerBySteamId(playerWasChargedBy.SteamId);
+                                            Player roughingPenalizedPlayer = PlayerRegistry.GetPlayerBySteamId(playerWasChargedBy.SteamId);
                                             if (Codebase.PlayerFunc.IsPlayerPlaying(roughingPenalizedPlayer) && !Codebase.PlayerFunc.IsGoalie(roughingPenalizedPlayer))
                                                 PenaltyModule.GivePenalty(PenaltyType.Roughing, roughingPenalizedPlayer, value);
                                         }
@@ -3342,14 +3713,13 @@ namespace oomtm450PuckMod_Ruleset {
         /// Used to load assets.
         /// </summary>
         /// <param name="message">Dictionary of string and object, content of the event.</param>
-        public static void Event_OnSceneLoaded(Dictionary<string, object> message) {
+        public static void Event_OnSceneLoaded(SceneLoaded message) {
             try {
                 // If this is the server, do not use the patch.
                 if (ServerFunc.IsDedicatedServer())
                     return;
 
-                Scene scene = (Scene)message["scene"];
-                if (scene == null || scene.buildIndex != 2)
+                if (!SystemFunc.IsLevelScene(message.Scene))
                     return;
 
                 LoadAssets();
@@ -3364,7 +3734,7 @@ namespace oomtm450PuckMod_Ruleset {
         /// Used to reset the config so that it doesn't carry over between servers.
         /// </summary>
         /// <param name="message">Dictionary of string and object, content of the event.</param>
-        public static void Event_OnClientStopped(Dictionary<string, object> message) {
+        public static void Event_OnClientStopped(ClientStopped message) {
             if (NetworkManager.Singleton == null || ServerFunc.IsDedicatedServer())
                 return;
 
@@ -3374,6 +3744,7 @@ namespace oomtm450PuckMod_Ruleset {
 
                 _serverHasResponded = false;
                 _askServerForStartupDataCount = 0;
+                _clientPenalizedPlayersSteamId.Clear();
 
                 if (_refSignalsBlueTeam == null && _refSignalsRedTeam == null)
                     return;
@@ -3401,22 +3772,22 @@ namespace oomtm450PuckMod_Ruleset {
         /// Method called when a player sprinting status has changed on the server-side.
         /// </summary>
         /// <param name="message">Dictionary of string and object, content of the event.</param>
-        public static void Event_Everyone_OnPlayerBodyIsSprintingChanged(Dictionary<string, object> message) {
+        public static void Event_Everyone_OnPlayerBodyIsSprintingChanged(PlayerBodyIsSprintingChanged message) {
             if (NetworkManager.Singleton == null || !ServerFunc.IsDedicatedServer())
                 return;
 
             try {
-                bool oldIsSprinting = (bool)message["oldIsSprinting"];
-                bool newIsSprinting = (bool)message["newIsSprinting"];
+                bool oldIsSprinting = message.OldIsSprinting;
+                bool newIsSprinting = message.NewIsSprinting;
 
                 if (oldIsSprinting == newIsSprinting)
                     return;
 
-                PlayerBody playerBody = (PlayerBody)message["playerBody"];
+                PlayerBody playerBody = message.PlayerBody;
                 if (playerBody == null || !playerBody || !Codebase.PlayerFunc.IsPlayerPlaying(playerBody.Player))
                     return;
 
-                string playerSteamId = playerBody.Player.SteamId.Value.ToString();
+                string playerSteamId = playerBody.Player.SteamId;
                 if (string.IsNullOrEmpty(playerSteamId))
                     return;
 
@@ -3443,12 +3814,15 @@ namespace oomtm450PuckMod_Ruleset {
             }
         }
 
-        public static void Event_Server_OnPlayerRequestTeam(Dictionary<string, object> message) {
-            Player player = (Player)message["player"];
-            PlayerTeam team = (PlayerTeam)message["team"];
-
-            if (team != PlayerTeam.Spectator)
-                RefVote.RemoveRef(player.SteamId.Value.ToString());
+        public static void Event_Server_OnPlayerRequestTeam(PlayerTeamChangeRequested message) {
+            try {
+                Player player = message.Player;
+                if (player && message.Team != PlayerTeam.Spectator)
+                    RefVote.RemoveRef(player.SteamId);
+            }
+            catch (Exception ex) {
+                Logging.LogError($"Error in {nameof(Event_Server_OnPlayerRequestTeam)}.\n{ex}", ServerConfig);
+            }
         }
 
         /// <summary>
@@ -3456,15 +3830,18 @@ namespace oomtm450PuckMod_Ruleset {
         /// Used to set a link between steamIds and clientIds.
         /// </summary>
         /// <param name="message">Dictionary of string and object, content of the event.</param>
-        public static void Event_Everyone_OnPlayerGameStateChanged(Dictionary<string, object> message) { // TODO : Optimize by using another function that gets called less often.
+        public static void Event_Everyone_OnPlayerGameStateChanged(PlayerGameStateChanged message) { // TODO : Optimize by using another function that gets called less often.
             // Use the event to link client Ids to Steam Ids.
             Dictionary<ulong, (string SteamId, string Username)> playersInfo_ToChange = new Dictionary<ulong, (string, string)>();
             foreach (var kvp in PlayerFunc.Players_ClientId_SteamId) {
                 if (!string.IsNullOrEmpty(kvp.Value))
                     continue;
 
-                Player player = PlayerManager.Instance.GetPlayerByClientId(kvp.Key);
-                playersInfo_ToChange.Add(kvp.Key, (player.SteamId.Value.ToString(), player.Username.Value.ToString()));
+                Player player = PlayerRegistry.GetPlayerByClientId(kvp.Key);
+                if (!player)
+                    continue;
+
+                playersInfo_ToChange.Add(kvp.Key, (player.SteamId, player.Username));
             }
 
             foreach (var kvp in playersInfo_ToChange) {
@@ -3481,7 +3858,7 @@ namespace oomtm450PuckMod_Ruleset {
         /// Used to set server-sided stuff after the game has loaded.
         /// </summary>
         /// <param name="message">Dictionary of string and object, content of the event.</param>
-        public static void Event_Everyone_OnClientConnected(Dictionary<string, object> message) {
+        public static void Event_Everyone_OnClientConnected(ClientConnectedToServer message) {
             if (!ServerFunc.IsDedicatedServer())
                 return;
 
@@ -3489,29 +3866,33 @@ namespace oomtm450PuckMod_Ruleset {
                 LowerBarriers(_boardWindowsDefaultHeight, _arenaScaleY, ArenaOffsetY);
 
                 if (POSITION_ROTATION_ON_FACEOFF == null) {
-                    Dictionary<PlayerPosition, VisualElement> playerPositions = SystemFunc.GetPrivateField<Dictionary<PlayerPosition, VisualElement>>(typeof(UIPositionSelect), UIManager.Instance.PositionSelect, "playerPositionVisualElementMap");
-
                     List<PlayerPosition> playerBluePositions = new List<PlayerPosition>();
                     List<PlayerPosition> playerRedPositions = new List<PlayerPosition>();
-                    foreach (PlayerPosition ppos in playerPositions.Keys) {
+                    foreach (PlayerPosition ppos in PlayerRegistry.GetPlayerPositions()) {
+                        if (!ppos)
+                            continue;
+
                         if (ppos.Team == PlayerTeam.Blue)
                             playerBluePositions.Add(ppos);
-                        else
+                        else if (ppos.Team == PlayerTeam.Red)
                             playerRedPositions.Add(ppos);
                     }
 
                     Dictionary<string, Quaternion> blueRotationsOnFaceoff = new Dictionary<string, Quaternion>();
                     foreach (PlayerPosition position in playerBluePositions)
-                        blueRotationsOnFaceoff.Add(position.Name, new Quaternion(position.transform.rotation.x, position.transform.rotation.y, position.transform.rotation.z, position.transform.rotation.w));
+                        blueRotationsOnFaceoff[position.Name] = (new Quaternion(position.transform.rotation.x, position.transform.rotation.y, position.transform.rotation.z, position.transform.rotation.w));
 
                     Dictionary<string, Quaternion> redRotationsOnFaceoff = new Dictionary<string, Quaternion>();
                     foreach (PlayerPosition position in playerRedPositions)
-                        redRotationsOnFaceoff.Add(position.Name, new Quaternion(position.transform.rotation.x, position.transform.rotation.y, position.transform.rotation.z, position.transform.rotation.w));
+                        redRotationsOnFaceoff[position.Name] = (new Quaternion(position.transform.rotation.x, position.transform.rotation.y, position.transform.rotation.z, position.transform.rotation.w));
 
-                    POSITION_ROTATION_ON_FACEOFF = new Dictionary<PlayerTeam, Dictionary<string, Quaternion>> {
-                        { PlayerTeam.Blue, blueRotationsOnFaceoff },
-                        { PlayerTeam.Red, redRotationsOnFaceoff },
-                    };
+                    // The positions are spawned with the level, wait for them to be there before saving their rotations.
+                    if (blueRotationsOnFaceoff.Count != 0 || redRotationsOnFaceoff.Count != 0) {
+                        POSITION_ROTATION_ON_FACEOFF = new Dictionary<PlayerTeam, Dictionary<string, Quaternion>> {
+                            { PlayerTeam.Blue, blueRotationsOnFaceoff },
+                            { PlayerTeam.Red, redRotationsOnFaceoff },
+                        };
+                    }
                 }
 
                 if (NetworkManager.Singleton != null && NetworkManager.Singleton.CustomMessagingManager != null && !_hasRegisteredWithNamedMessageHandler) {
@@ -3520,8 +3901,7 @@ namespace oomtm450PuckMod_Ruleset {
                     _hasRegisteredWithNamedMessageHandler = true;
                 }
 
-                ulong clientId = (ulong)message["clientId"];
-                string clientSteamId = PlayerManager.Instance.GetPlayerByClientId(clientId).SteamId.Value.ToString();
+                ulong clientId = message.ClientId;
                 try {
                     PlayerFunc.Players_ClientId_SteamId.Add(clientId, "");
                 }
@@ -3540,12 +3920,12 @@ namespace oomtm450PuckMod_Ruleset {
         /// Used to unset data linked to the player like rule status.
         /// </summary>
         /// <param name="message">Dictionary of string and object, content of the event.</param>
-        public static void Event_Everyone_OnClientDisconnected(Dictionary<string, object> message) {
+        public static void Event_Everyone_OnClientDisconnected(ClientDisconnectedFromServer message) {
             if (!ServerFunc.IsDedicatedServer())
                 return;
 
             try {
-                ulong clientId = (ulong)message["clientId"];
+                ulong clientId = message.ClientId;
 
                 _sentOutOfDateMessage.Remove(clientId);
 
@@ -3582,15 +3962,15 @@ namespace oomtm450PuckMod_Ruleset {
             }
         }
 
-        internal static void Event_Everyone_OnPlayerBodySpawned(Dictionary<string, object> message) {
+        internal static void Event_Everyone_OnPlayerBodySpawned(PlayerBodySpawned message) {
             if (!ServerFunc.IsDedicatedServer())
                 return;
 
             try {
                 // Prevent the default freeze behavior during faceoffs.
-                if (GameManager.Instance.Phase == GamePhase.FaceOff) {
-                    PlayerBody playerBody = (PlayerBody)message["playerBody"];
-                    if (PenaltyModule.PenalizedPlayers.TryGetValue(playerBody.Player.SteamId.Value.ToString(), out LockList<Penalty> penalties) && penalties.Count != 0)
+                if (Managers.Game.Phase == GamePhase.FaceOff) {
+                    PlayerBody playerBody = message.PlayerBody;
+                    if (PenaltyModule.PenalizedPlayers.TryGetValue(playerBody.Player.SteamId, out LockList<Penalty> penalties) && penalties.Count != 0)
                         return;
 
                     _playerUnfreezer?.RegisterPlayer(playerBody, NextFaceoffSpot, _arenaScaleX, _arenaScaleZ);
@@ -3695,7 +4075,7 @@ namespace oomtm450PuckMod_Ruleset {
                             if (arenaOffsetY == 0)
                                 break;
 
-                            PenaltyModule.OffsetYCoordinates(ArenaOffsetX);
+                            PenaltyModule.OffsetYCoordinates(ArenaOffsetY);
                             break;
 
                         case "ArenaOffsetZ":
@@ -3769,11 +4149,17 @@ namespace oomtm450PuckMod_Ruleset {
                                 _refSignalsBlueTeam.ShowSignal(dataStr + "_" + RefSignals.BLUE);
                             else
                                 _refSignalsBlueTeam.ShowSignal(dataStr);
+
+                            if (ClientConfig.RefereeSounds)
+                                PlayRefSoundPending(dataStr, PlayerTeam.Blue);
                         }
                         break;
 
                     case RefSignals.STOP_SIGNAL_BLUE: // CLIENT-SIDE : Hide blue team ref signal in the UI.
                         StopBlueRefSignals(dataStr);
+
+                        if (ClientConfig.RefereeSounds)
+                            PlayRefSoundCancelled(dataStr, PlayerTeam.Blue);
                         break;
 
                     case RefSignals.SHOW_SIGNAL_RED: // CLIENT-SIDE : Show red team ref signal in the UI.
@@ -3790,11 +4176,16 @@ namespace oomtm450PuckMod_Ruleset {
                                 _refSignalsRedTeam.ShowSignal(dataStr + "_" + RefSignals.RED);
                             else
                                 _refSignalsRedTeam.ShowSignal(dataStr);
+
+                            if (ClientConfig.RefereeSounds)
+                                PlayRefSoundPending(dataStr, PlayerTeam.Red);
                         }
                         break;
 
                     case RefSignals.STOP_SIGNAL_RED: // CLIENT-SIDE : Hide red team ref signal in the UI.
                         StopRedRefSignals(dataStr);
+                        if (ClientConfig.RefereeSounds)
+                            PlayRefSoundCancelled(dataStr, PlayerTeam.Red);
                         break;
 
                     case RefSignals.STOP_SIGNAL: // CLIENT-SIDE : Hide all ref signals in the UI.
@@ -3802,9 +4193,28 @@ namespace oomtm450PuckMod_Ruleset {
                         StopRedRefSignals(dataStr);
                         break;
 
+                    case Codebase.Constants.PENALIZED_PLAYER_PENDING_DATANAME: // CLIENT-SIDE : A player has received a penalty.
+                        if (!string.IsNullOrEmpty(dataStr) && !_clientPenalizedPlayersSteamId.Contains(dataStr))
+                            _clientPenalizedPlayersSteamId.Add(dataStr);
+                        break;
+
+                    case Codebase.Constants.PENALIZED_PLAYERS_DATANAME: // CLIENT-SIDE : Full list of the penalized players.
+                        _clientPenalizedPlayersSteamId.Clear();
+                        foreach (string penalizedPlayerSteamId in dataStr.Split(';')) {
+                            if (!string.IsNullOrEmpty(penalizedPlayerSteamId) && !_clientPenalizedPlayersSteamId.Contains(penalizedPlayerSteamId))
+                                _clientPenalizedPlayersSteamId.Add(penalizedPlayerSteamId);
+                        }
+                        break;
+
+                    case Codebase.Constants.UNPENALIZED_PLAYER_DATANAME: // CLIENT-SIDE : A player has no more penalties.
+                        _clientPenalizedPlayersSteamId.Remove(dataStr);
+                        break;
+
                     case Codebase.Constants.REMOVED_ALL_PENALTIES_DATANAME: // CLIENT-SIDE : Remove all penalty timers.
                         if (dataStr != "1")
                             break;
+
+                        _clientPenalizedPlayersSteamId.Clear();
 
                         foreach (var penaltyTimer in PenLabelUI.PenaltyTimers)
                             penaltyTimer.Timer.Reset();
@@ -3830,7 +4240,7 @@ namespace oomtm450PuckMod_Ruleset {
                             PausableTimer newTimer = new PausableTimer(() => {
                                 PenLabelUI.PenaltyTimers.Remove(PenLabelUI.PenaltyTimers.First(x => x.SteamId == playerPenaltyTimerSplitted[0] && x.Timer.TimerEnded()));
                                 if (PenLabelUI.PenaltyTimers.Count(x => x.SteamId == playerPenaltyTimerSplitted[0]) != 0)
-                                    PenLabelUI.PenaltyTimers.First().Timer.Start();
+                                    PenLabelUI.PenaltyTimers.First(x => x.SteamId == playerPenaltyTimerSplitted[0]).Timer.Start();
                             }, long.Parse(playerPenaltyTimerSplitted[1]));
                             if (playerPenaltyTimerSplitted[2] == "1")
                                 newTimer.Start();
@@ -3843,7 +4253,7 @@ namespace oomtm450PuckMod_Ruleset {
                         if (dataStr != "1")
                             break;
 
-                        ServerManager.Instance.Server_KickPlayer(PlayerManager.Instance.GetPlayerByClientId(clientId), DisconnectionCode.Kicked,
+                        Managers.Server.Server_KickPlayer(PlayerRegistry.GetPlayerByClientId(clientId), DisconnectionCode.Kicked,
                             $"{Constants.WORKSHOP_MOD_NAME} mod is out of date or {Constants.WORKSHOP_MOD_NAME} is enabled. Disable all Rulesets, unsubscribe in the workshop and restart your game to update.", false);
 
                         if (!_sentOutOfDateMessage.TryGetValue(clientId, out DateTime lastCheckTime)) {
@@ -3853,11 +4263,11 @@ namespace oomtm450PuckMod_Ruleset {
 
                         DateTime utcNow = DateTime.UtcNow;
                         if (lastCheckTime + TimeSpan.FromSeconds(900) < utcNow) {
-                            if (string.IsNullOrEmpty(PlayerManager.Instance.GetPlayerByClientId(clientId).Username.Value.ToString()))
+                            if (string.IsNullOrEmpty(PlayerRegistry.GetPlayerByClientId(clientId).Username))
                                 break;
 
                             Logging.Log($"Warning client {clientId} mod out of date.", ServerConfig);
-                            SystemChatMessages.Add($"{PlayerManager.Instance.GetPlayerByClientId(clientId).Username.Value} : {Constants.WORKSHOP_MOD_NAME} Mod is out of date or was enabled manually. Disable all Rulesets and/or unsubscribe from {Constants.WORKSHOP_MOD_NAME} in the workshop and restart your game to update.");
+                            SystemChatMessages.Add($"{PlayerRegistry.GetPlayerByClientId(clientId).Username} : {Constants.WORKSHOP_MOD_NAME} Mod is out of date or was enabled manually. Disable all Rulesets and/or unsubscribe from {Constants.WORKSHOP_MOD_NAME} in the workshop and restart your game to update.");
                             _sentOutOfDateMessage[clientId] = utcNow;
                         }
                         break;
@@ -3867,15 +4277,15 @@ namespace oomtm450PuckMod_Ruleset {
                             break;
 
                         NetworkCommunication.SendData(Constants.MOD_NAME + "_" + nameof(MOD_VERSION), MOD_VERSION, clientId, Constants.FROM_SERVER_TO_CLIENT, ServerConfig);
-                        NetworkCommunication.SendData(SoundsSystem.LOAD_EXTRA_SOUNDS, Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), "sounds"),
+                        NetworkCommunication.SendData(SoundsSystem.LOAD_EXTRA_SOUNDS, SystemFunc.GetModContentPath("sounds"),
                             clientId, Codebase.Constants.SOUNDS_FROM_SERVER_TO_CLIENT, ServerConfig);
                         break;
 
                     case RefSignals.OFFSIDE_LINESMAN: // SERVER-SIDE : Call an offside.
-                        if (Paused || GameManager.Instance.Phase != GamePhase.Play)
+                        if (Paused || Managers.Game.Phase != GamePhase.Play)
                             break;
 
-                        Player offsideReferee = PlayerManager.Instance.GetPlayerByClientId(clientId);
+                        Player offsideReferee = PlayerRegistry.GetPlayerByClientId(clientId);
                         if (!HasRefPowers(offsideReferee))
                             break;
 
@@ -3886,10 +4296,10 @@ namespace oomtm450PuckMod_Ruleset {
                         break;
 
                     case Codebase.Constants.REF_INTENTIONALOFFSIDE_DATANAME: // SERVER-SIDE : Call an intentional offside.
-                        if (Paused || GameManager.Instance.Phase != GamePhase.Play)
+                        if (Paused || Managers.Game.Phase != GamePhase.Play)
                             break;
 
-                        Player intentionalOffsideReferee = PlayerManager.Instance.GetPlayerByClientId(clientId);
+                        Player intentionalOffsideReferee = PlayerRegistry.GetPlayerByClientId(clientId);
                         if (!HasRefPowers(intentionalOffsideReferee))
                             break;
 
@@ -3900,10 +4310,10 @@ namespace oomtm450PuckMod_Ruleset {
                         break;
 
                     case RefSignals.HIGHSTICK_LINESMAN: // SERVER-SIDE : Call a high stick stoppage.
-                        if (Paused || GameManager.Instance.Phase != GamePhase.Play)
+                        if (Paused || Managers.Game.Phase != GamePhase.Play)
                             break;
 
-                        Player highStickReferee = PlayerManager.Instance.GetPlayerByClientId(clientId);
+                        Player highStickReferee = PlayerRegistry.GetPlayerByClientId(clientId);
                         if (!HasRefPowers(highStickReferee))
                             break;
 
@@ -3916,10 +4326,10 @@ namespace oomtm450PuckMod_Ruleset {
                         break;
 
                     case RefSignals.ICING_LINESMAN: // SERVER-SIDE : Call an icing.
-                        if (Paused || GameManager.Instance.Phase != GamePhase.Play)
+                        if (Paused || Managers.Game.Phase != GamePhase.Play)
                             break;
 
-                        Player icingReferee = PlayerManager.Instance.GetPlayerByClientId(clientId);
+                        Player icingReferee = PlayerRegistry.GetPlayerByClientId(clientId);
                         if (!HasRefPowers(icingReferee))
                             break;
 
@@ -3930,10 +4340,10 @@ namespace oomtm450PuckMod_Ruleset {
                         break;
 
                     case "gs" + RefSignals.INTERFERENCE_REF: // SERVER-SIDE : Call a goalie interference stoppage. // TODO : Constant.
-                        if (Paused || GameManager.Instance.Phase != GamePhase.Play)
+                        if (Paused || Managers.Game.Phase != GamePhase.Play)
                             break;
 
-                        Player gintReferee = PlayerManager.Instance.GetPlayerByClientId(clientId);
+                        Player gintReferee = PlayerRegistry.GetPlayerByClientId(clientId);
                         if (!HasRefPowers(gintReferee))
                             break;
 
@@ -3947,7 +4357,7 @@ namespace oomtm450PuckMod_Ruleset {
                         if (!ServerConfig.RefMode)
                             break;
 
-                        Player refModeReferee = PlayerManager.Instance.GetPlayerByClientId(clientId);
+                        Player refModeReferee = PlayerRegistry.GetPlayerByClientId(clientId);
                         if (!HasRefPowers(refModeReferee))
                             break;
 
@@ -3977,13 +4387,13 @@ namespace oomtm450PuckMod_Ruleset {
                         if (!ServerConfig.RefMode || !IsAdmin(clientId))
                             break;
 
-                        Player addedPermaRefSteamIdPlayer = PlayerManager.Instance.GetPlayerBySteamId(dataStr);
+                        Player addedPermaRefSteamIdPlayer = PlayerRegistry.GetPlayerBySteamId(dataStr);
                         if (addedPermaRefSteamIdPlayer != null && addedPermaRefSteamIdPlayer) {
                             RefVote.AddRef(dataStr, false);
                             _permaRefsSteamId.Add(dataStr);
 
-                            SystemChatMessages.Add($"#{addedPermaRefSteamIdPlayer.Number.Value} {addedPermaRefSteamIdPlayer.Username.Value} is now a referee until server restart. ({REF_UI_DEFAULT_KEY} for UI)");
-                            Logging.Log($"Added #{addedPermaRefSteamIdPlayer.Number.Value} {addedPermaRefSteamIdPlayer.Username.Value} [{dataStr}] as a referee until server restart.", ServerConfig);
+                            SystemChatMessages.Add($"#{addedPermaRefSteamIdPlayer.Number} {addedPermaRefSteamIdPlayer.Username} is now a referee until server restart. ({REF_UI_DEFAULT_KEY} for UI)");
+                            Logging.Log($"Added #{addedPermaRefSteamIdPlayer.Number} {addedPermaRefSteamIdPlayer.Username} [{dataStr}] as a referee until server restart.", ServerConfig);
                         }
                         break;
 
@@ -4065,10 +4475,10 @@ namespace oomtm450PuckMod_Ruleset {
                         break;
 
                     case Codebase.Constants.GIVE_PENALTY_DATANAME: // SERVER-SIDE : Give penalty.
-                        if (GameManager.Instance.Phase != GamePhase.Play && GameManager.Instance.Phase != GamePhase.FaceOff && GameManager.Instance.Phase != GamePhase.Intermission)
+                        if (Managers.Game.Phase != GamePhase.Play && Managers.Game.Phase != GamePhase.FaceOff && Managers.Game.Phase != GamePhase.Intermission)
                             break;
 
-                        Player penReferee = PlayerManager.Instance.GetPlayerByClientId(clientId);
+                        Player penReferee = PlayerRegistry.GetPlayerByClientId(clientId);
                         if (!HasRefPowers(penReferee))
                             break;
 
@@ -4078,11 +4488,11 @@ namespace oomtm450PuckMod_Ruleset {
                             penaltyType = PenaltyType.GoalieInterference;
                         }
                         else if (dataStr.Contains("int")) {
-                            dataStr = dataStr.Replace("int", "");
+                            dataStr = dataStr.Replace("interference", "").Replace("int", "");
                             penaltyType = PenaltyType.Interference;
                         }
                         else if (dataStr.Contains("trip")) {
-                            dataStr = dataStr.Replace("trip", "");
+                            dataStr = dataStr.Replace("tripping", "").Replace("trip", "");
                             penaltyType = PenaltyType.Tripping;
                         }
                         else if (dataStr.Contains("embel")) {
@@ -4098,12 +4508,24 @@ namespace oomtm450PuckMod_Ruleset {
                             penaltyType = PenaltyType.FaceoffViolation;
                         }
                         else if (dataStr.Contains("rough")) {
-                            dataStr = dataStr.Replace("rough", "");
+                            dataStr = dataStr.Replace("roughing", "").Replace("rough", "");
                             penaltyType = PenaltyType.Roughing;
                         }
                         else if (dataStr.Contains("charge") || dataStr.Contains("charging")) {
                             dataStr = dataStr.Replace("charge", "").Replace("charging", "");
                             penaltyType = PenaltyType.Charging;
+                        }
+                        else if (dataStr.Contains("slash")) {
+                            dataStr = dataStr.Replace("slashing", "").Replace("slash", "");
+                            penaltyType = PenaltyType.Slashing;
+                        }
+                        else if (dataStr.Contains("hs")) {
+                            dataStr = dataStr.Replace("hs", "");
+                            penaltyType = PenaltyType.HighStick;
+                        }
+                        else if (dataStr.Contains("hook")) {
+                            dataStr = dataStr.Replace("hooking", "").Replace("hook", "");
+                            penaltyType = PenaltyType.Hooking;
                         }
                         else
                             break;
@@ -4117,7 +4539,7 @@ namespace oomtm450PuckMod_Ruleset {
                         if (steamIdsPen.Length >= 2)
                             steamIdReceivingPlayer = steamIdsPen[1];
 
-                        Player penPlayer = PlayerManager.Instance.GetPlayerBySteamId(steamIdsPen[0]);
+                        Player penPlayer = PlayerRegistry.GetPlayerBySteamId(steamIdsPen[0]);
                         if (penPlayer == null || !penPlayer)
                             break;
 
@@ -4125,7 +4547,7 @@ namespace oomtm450PuckMod_Ruleset {
                         break;
 
                     case Codebase.Constants.REMOVED_ALL_PENALTIES_REFMODE_DATANAME: // SERVER-SIDE : Remove all penalties.
-                        Player removeAllPenReferee = PlayerManager.Instance.GetPlayerByClientId(clientId);
+                        Player removeAllPenReferee = PlayerRegistry.GetPlayerByClientId(clientId);
                         if (!HasRefPowers(removeAllPenReferee))
                             break;
 
@@ -4133,7 +4555,7 @@ namespace oomtm450PuckMod_Ruleset {
                         break;
 
                     case Codebase.Constants.REMOVE_PENALTY_DATANAME: // SERVER-SIDE : Remove one penalty.
-                        Player removePenReferee = PlayerManager.Instance.GetPlayerByClientId(clientId);
+                        Player removePenReferee = PlayerRegistry.GetPlayerByClientId(clientId);
                         if (!HasRefPowers(removePenReferee))
                             break;
 
@@ -4151,15 +4573,15 @@ namespace oomtm450PuckMod_Ruleset {
                         if (Paused)
                             break;
 
-                        if (GameManager.Instance.Phase != GamePhase.Play)
+                        if (Managers.Game.Phase != GamePhase.Play)
                             break;
 
-                        Player pauseReferee = PlayerManager.Instance.GetPlayerByClientId(clientId);
+                        Player pauseReferee = PlayerRegistry.GetPlayerByClientId(clientId);
                         if (!HasRefPowers(pauseReferee))
                             break;
 
                         NextFaceoffSpot = Faceoff.GetNextFaceoffPosition(PlayerTeam.None, Rule.None, _puckLastStateBeforeCall[Rule.None]);
-                        SystemChatMessages.Add($"#{pauseReferee.Number.Value} {pauseReferee.Username.Value} CALLED THE PLAY DEAD");
+                        SystemChatMessages.Add($"#{pauseReferee.Number} {pauseReferee.Username} CALLED THE PLAY DEAD");
                         SystemChatMessages.Add($"NEXT FACEOFF {NextFaceoffSpot}");
                         _lastStoppageReason = Rule.None;
                         DoFaceoff("", "", int.MaxValue, int.MaxValue);
@@ -4172,10 +4594,10 @@ namespace oomtm450PuckMod_Ruleset {
                         if (!Paused)
                             break;
 
-                        if (GameManager.Instance.Phase != GamePhase.Play)
+                        if (Managers.Game.Phase != GamePhase.Play)
                             break;
 
-                        Player unpauseReferee = PlayerManager.Instance.GetPlayerByClientId(clientId);
+                        Player unpauseReferee = PlayerRegistry.GetPlayerByClientId(clientId);
                         if (!HasRefPowers(unpauseReferee))
                             break;
 
@@ -4186,10 +4608,10 @@ namespace oomtm450PuckMod_Ruleset {
                         break;
 
                     case Codebase.Constants.REF_NEXTFACEOFFSPOT_DATANAME: // SERVER-SIDE : Changed next faceoff spot by human ref.
-                        if (GameManager.Instance.Phase != GamePhase.Play)
+                        if (Managers.Game.Phase != GamePhase.Play)
                             break;
 
-                        Player nextFaceoffSpotReferee = PlayerManager.Instance.GetPlayerByClientId(clientId);
+                        Player nextFaceoffSpotReferee = PlayerRegistry.GetPlayerByClientId(clientId);
                         if (!HasRefPowers(nextFaceoffSpotReferee))
                             break;
 
@@ -4214,62 +4636,62 @@ namespace oomtm450PuckMod_Ruleset {
                         else
                             break;
 
-                        SystemChatMessages.Add($"#{nextFaceoffSpotReferee.Number.Value} {nextFaceoffSpotReferee.Username.Value} CHANGED FACEOFF TO {NextFaceoffSpot}");
+                        SystemChatMessages.Add($"#{nextFaceoffSpotReferee.Number} {nextFaceoffSpotReferee.Username} CHANGED FACEOFF TO {NextFaceoffSpot}");
                         break;
 
                     case Codebase.Constants.REF_REVERTTOLASTFACEOFF_DATANAME: // SERVER-SIDE : Redo last x faceoff.
-                        if ((GameManager.Instance.Phase != GamePhase.Play && GameManager.Instance.Phase != GamePhase.FaceOff) || Paused)
+                        if ((Managers.Game.Phase != GamePhase.Play && Managers.Game.Phase != GamePhase.FaceOff) || Paused)
                             break;
 
-                        Player revertToLastFaceoffReferee = PlayerManager.Instance.GetPlayerByClientId(clientId);
+                        Player revertToLastFaceoffReferee = PlayerRegistry.GetPlayerByClientId(clientId);
                         if (!HasRefPowers(revertToLastFaceoffReferee))
                             break;
 
                         if (!int.TryParse(dataStr, out int lastFaceoffCount))
                             break;
 
-                        if (_faceoffs.Count < lastFaceoffCount)
+                        if (Faceoffs.Count < lastFaceoffCount)
                             break;
 
-                        List<FaceoffState> lastFaceoffsReversed = new List<FaceoffState>(_faceoffs);
+                        List<FaceoffState> lastFaceoffsReversed = new List<FaceoffState>(Faceoffs);
                         lastFaceoffsReversed.Reverse();
                         FaceoffState lastFaceoff = lastFaceoffsReversed.ElementAt(lastFaceoffCount - 1);
                         while (true) {
-                            FaceoffState lastFaceoffToRemove = _faceoffs.Last();
+                            FaceoffState lastFaceoffToRemove = Faceoffs.Last();
                             if (lastFaceoffToRemove != lastFaceoff)
-                                _faceoffs.Remove(lastFaceoffToRemove);
+                                Faceoffs.Remove(lastFaceoffToRemove);
                             else
                                 break;
                         }
-                        _faceoffs.Remove(lastFaceoff);
+                        Faceoffs.Remove(lastFaceoff);
 
                         NextFaceoffSpot = lastFaceoff.FaceoffSpot;
                         _periodTickRemaining = lastFaceoff.PeriodTickRemaining;
 
                         if (dataStr == "1")
-                            SystemChatMessages.Add($"#{revertToLastFaceoffReferee.Number.Value} {revertToLastFaceoffReferee.Username.Value} REVERTED TO LAST FACEOFF");
+                            SystemChatMessages.Add($"#{revertToLastFaceoffReferee.Number} {revertToLastFaceoffReferee.Username} REVERTED TO LAST FACEOFF");
                         else if (dataStr == "11" || dataStr == "12" || dataStr == "13")
-                            SystemChatMessages.Add($"#{revertToLastFaceoffReferee.Number.Value} {revertToLastFaceoffReferee.Username.Value} REVERTED TO {dataStr}TH LAST FACEOFF");
+                            SystemChatMessages.Add($"#{revertToLastFaceoffReferee.Number} {revertToLastFaceoffReferee.Username} REVERTED TO {dataStr}TH LAST FACEOFF");
                         else {
                             char lastFaceoffCountLastChar = dataStr.Last();
                             if (lastFaceoffCountLastChar == '1')
-                                SystemChatMessages.Add($"#{revertToLastFaceoffReferee.Number.Value} {revertToLastFaceoffReferee.Username.Value} REVERTED TO {dataStr}ST FACEOFF");
+                                SystemChatMessages.Add($"#{revertToLastFaceoffReferee.Number} {revertToLastFaceoffReferee.Username} REVERTED TO {dataStr}ST LAST FACEOFF");
                             else if (lastFaceoffCountLastChar == '2')
-                                SystemChatMessages.Add($"#{revertToLastFaceoffReferee.Number.Value} {revertToLastFaceoffReferee.Username.Value} REVERTED TO {dataStr}ND LAST FACEOFF");
+                                SystemChatMessages.Add($"#{revertToLastFaceoffReferee.Number} {revertToLastFaceoffReferee.Username} REVERTED TO {dataStr}ND LAST FACEOFF");
                             else if (lastFaceoffCountLastChar == '3')
-                                SystemChatMessages.Add($"#{revertToLastFaceoffReferee.Number.Value} {revertToLastFaceoffReferee.Username.Value} REVERTED TO {dataStr}RD LAST FACEOFF");
+                                SystemChatMessages.Add($"#{revertToLastFaceoffReferee.Number} {revertToLastFaceoffReferee.Username} REVERTED TO {dataStr}RD LAST FACEOFF");
                             else
-                                SystemChatMessages.Add($"#{revertToLastFaceoffReferee.Number.Value} {revertToLastFaceoffReferee.Username.Value} REVERTED TO {dataStr}TH LAST FACEOFF");
+                                SystemChatMessages.Add($"#{revertToLastFaceoffReferee.Number} {revertToLastFaceoffReferee.Username} REVERTED TO {dataStr}TH LAST FACEOFF");
                         }
 
                         RefCallFaceoff(_periodTickRemaining, lastFaceoff.Period, lastFaceoff.BlueScore, lastFaceoff.RedScore, lastFaceoff.IsOvertime, true);
                         break;
 
                     case Codebase.Constants.REF_CALLPENDING_DATANAME: // SERVER-SIDE : Ref call pending.
-                        if (Paused || GameManager.Instance.Phase != GamePhase.Play)
+                        if (Paused || Managers.Game.Phase != GamePhase.Play)
                             break;
 
-                        Player callPendingReferee = PlayerManager.Instance.GetPlayerByClientId(clientId);
+                        Player callPendingReferee = PlayerRegistry.GetPlayerByClientId(clientId);
                         if (!HasRefPowers(callPendingReferee))
                             break;
 
@@ -4306,7 +4728,7 @@ namespace oomtm450PuckMod_Ruleset {
                         if (!ServerConfig.RefMode)
                             return;
 
-                        Player addRefPlayer = PlayerManager.Instance.GetPlayerByClientId(clientId);
+                        Player addRefPlayer = PlayerRegistry.GetPlayerByClientId(clientId);
                         if (addRefPlayer == null || !addRefPlayer)
                             break;
 
@@ -4323,7 +4745,7 @@ namespace oomtm450PuckMod_Ruleset {
                                 break;
                             }
 
-                            RefVote.StartAddRefVote(30000, ((PlayerManager.Instance.GetPlayers().Where(x => x.Team == PlayerTeam.Red || x.Team == PlayerTeam.Blue).Count() + 1) / 2) + 2, addRefPlayer);
+                            RefVote.StartAddRefVote(30000, ((PlayerRegistry.GetPlayers().Where(x => x.Team == PlayerTeam.Red || x.Team == PlayerTeam.Blue).Count() + 1) / 2) + 2, addRefPlayer);
                         }
                         break;
 
@@ -4331,11 +4753,11 @@ namespace oomtm450PuckMod_Ruleset {
                         if (!ServerConfig.RefMode)
                             return;
 
-                        Player removeRefLocalPlayer = PlayerManager.Instance.GetPlayerByClientId(clientId);
+                        Player removeRefLocalPlayer = PlayerRegistry.GetPlayerByClientId(clientId);
                         if (removeRefLocalPlayer == null || !removeRefLocalPlayer)
                             break;
 
-                        string removeRefLocalPlayerSteamId = removeRefLocalPlayer.SteamId.Value.ToString();
+                        string removeRefLocalPlayerSteamId = removeRefLocalPlayer.SteamId;
 
                         if (RefVote.RemoveRefVotingInProgress) {
                             if (removeRefLocalPlayer.Team != PlayerTeam.Blue && removeRefLocalPlayer.Team != PlayerTeam.Red) {
@@ -4360,37 +4782,37 @@ namespace oomtm450PuckMod_Ruleset {
 
                             if (long.TryParse(dataStr, out long removeRefPlayerIdentifier)) {
                                 if (removeRefPlayerIdentifier > -100 && removeRefPlayerIdentifier < 100)
-                                    removeRefPlayer = PlayerManager.Instance.GetPlayerByNumber((int)removeRefPlayerIdentifier);
+                                    removeRefPlayer = PlayerRegistry.GetPlayers().FirstOrDefault(x => x.Number == (int)removeRefPlayerIdentifier);
                                 else if (removeRefPlayerIdentifier == -100) {
                                     if (CurrentRefsSteamId.Count != 1) {
                                         SystemFunc.SendChatMessageToClients("Referee not found.", clientId);
                                         break;
                                     }
 
-                                    removeRefPlayer = PlayerManager.Instance.GetPlayerBySteamId(CurrentRefsSteamId.First().Key);
+                                    removeRefPlayer = PlayerRegistry.GetPlayerBySteamId(CurrentRefsSteamId.First().Key);
                                 }
                                 else
-                                    removeRefPlayer = PlayerManager.Instance.GetPlayerBySteamId(removeRefPlayerIdentifier.ToString());
+                                    removeRefPlayer = PlayerRegistry.GetPlayerBySteamId(removeRefPlayerIdentifier.ToString());
                             }
                             else
-                                removeRefPlayer = PlayerManager.Instance.GetPlayerByUsername(dataStr);
+                                removeRefPlayer = PlayerRegistry.GetPlayerByUsername(dataStr);
 
                             if (removeRefPlayer == null || !removeRefPlayer) {
                                 SystemFunc.SendChatMessageToClients("Referee not found.", clientId);
                                 break;
                             }
 
-                            RefVote.StartRemoveRefVote(40000, (PlayerManager.Instance.GetPlayers().Where(x => x.Team == PlayerTeam.Red || x.Team == PlayerTeam.Blue).Count() - 2) / 2, removeRefPlayer);
+                            RefVote.StartRemoveRefVote(40000, (PlayerRegistry.GetPlayers().Where(x => x.Team == PlayerTeam.Red || x.Team == PlayerTeam.Blue).Count() - 2) / 2, removeRefPlayer);
                         }
                         break;
 
                     case Codebase.Constants.REF_DISALLOWGOAL_DATANAME: // SERVER-SIDE : Disallow last team goal.
-                        if (GameManager.Instance.Phase != GamePhase.Play && GameManager.Instance.Phase != GamePhase.FaceOff &&
-                            GameManager.Instance.Phase != GamePhase.Intermission && GameManager.Instance.Phase != GamePhase.Replay &&
-                            GameManager.Instance.Phase != GamePhase.RedScore && GameManager.Instance.Phase != GamePhase.BlueScore)
+                        if (Managers.Game.Phase != GamePhase.Play && Managers.Game.Phase != GamePhase.FaceOff &&
+                            Managers.Game.Phase != GamePhase.Intermission && Managers.Game.Phase != GamePhase.Replay &&
+                            Managers.Game.Phase != GamePhase.RedScore && Managers.Game.Phase != GamePhase.BlueScore)
                             break;
 
-                        Player disallowGoalReferee = PlayerManager.Instance.GetPlayerByClientId(clientId);
+                        Player disallowGoalReferee = PlayerRegistry.GetPlayerByClientId(clientId);
                         if (!HasRefPowers(disallowGoalReferee))
                             break;
 
@@ -4403,21 +4825,21 @@ namespace oomtm450PuckMod_Ruleset {
                             break;
 
                         PlayerTeam disallowedGoalTeam = (PlayerTeam)disallowedGoalTeamInt;
-                        if (DisallowLastGoal(disallowedGoalTeam, IsAdmin(disallowGoalReferee.SteamId.Value.ToString())))
-                            SystemChatMessages.Add($"#{disallowGoalReferee.Number.Value} {disallowGoalReferee.Username.Value} DISALLOWED {disallowedGoalTeam.ToString().ToUpper()} TEAM GOAL");
+                        if (DisallowLastGoal(disallowedGoalTeam, IsAdmin(disallowGoalReferee.SteamId)))
+                            SystemChatMessages.Add($"#{disallowGoalReferee.Number} {disallowGoalReferee.Username} DISALLOWED {disallowedGoalTeam.ToString().ToUpper()} TEAM GOAL");
                         else
                             SystemFunc.SendChatMessageToClients("Goal couldn't be disallowed. (Too late or no goal to disallow)", clientId);
                         break;
 
                     case Codebase.Constants.REF_FACEOFFVIOLATION_DATANAME: // SERVER-SIDE : Call a faceoff violation.
-                        if (GameManager.Instance.Phase != GamePhase.Play && GameManager.Instance.Phase != GamePhase.FaceOff)
+                        if (Managers.Game.Phase != GamePhase.Play && Managers.Game.Phase != GamePhase.FaceOff)
                             break;
 
-                        Player faceoffViolationReferee = PlayerManager.Instance.GetPlayerByClientId(clientId);
+                        Player faceoffViolationReferee = PlayerRegistry.GetPlayerByClientId(clientId);
                         if (!HasRefPowers(faceoffViolationReferee))
                             break;
 
-                        if (!IsAdmin(faceoffViolationReferee.SteamId.Value.ToString()) && (DateTime.UtcNow - _faceoffs.Last().DateTime).TotalMilliseconds > 4000 + ((_faceoffDuration + 1) * 1000)) // TODO : Config.
+                        if (!IsAdmin(faceoffViolationReferee.SteamId) && GetMillisecondsSinceLastFaceoff() > 4000 + ((FaceoffDuration + 1) * 1000)) // TODO : Config.
                             break;
 
                         int faceoffViolationTeamInt;
@@ -4430,7 +4852,7 @@ namespace oomtm450PuckMod_Ruleset {
 
                         PlayerTeam faceoffViolationTeam = (PlayerTeam)faceoffViolationTeamInt;
                         List<Player> possiblePlayersForFaceoffViolation = new List<Player>();
-                        foreach (Player player in PlayerManager.Instance.GetPlayersByTeam(faceoffViolationTeam)) {
+                        foreach (Player player in PlayerRegistry.GetPlayersByTeam(faceoffViolationTeam)) {
                             if (!Codebase.PlayerFunc.IsPlayerPlaying(player))
                                 continue;
 
@@ -4461,15 +4883,19 @@ namespace oomtm450PuckMod_Ruleset {
                         if (faceoffViolationPlayer == null || faceoffViolationPlayer.Equals(default) || !faceoffViolationPlayer)
                             break;
 
+                        // The validator is not created at startup if the automatic faceoff violations are disabled in the config.
+                        if (_puckValidator == null)
+                            CreatePuckValidator();
+
                         _puckValidator.HandlePuckViolation(faceoffViolationPlayer, faceoffViolationReferee);
                         break;
 
                     case TOGGLE_HIGHSTICK_DATANAME: // SERVER-SIDE : Toggle high stick rule.
-                        Player toggleHsPlayer = PlayerManager.Instance.GetPlayerByClientId(clientId);
+                        Player toggleHsPlayer = PlayerRegistry.GetPlayerByClientId(clientId);
                         if (toggleHsPlayer == null || !toggleHsPlayer)
                             break;
 
-                        string toggleHsPlayerSteamId = toggleHsPlayer.SteamId.Value.ToString();
+                        string toggleHsPlayerSteamId = toggleHsPlayer.SteamId;
 
                         if (!IsAdmin(toggleHsPlayerSteamId))
                             break;
@@ -4492,11 +4918,11 @@ namespace oomtm450PuckMod_Ruleset {
                         break;
 
                     case TOGGLE_OFFSIDE_DATANAME: // SERVER-SIDE : Toggle offside rule.
-                        Player toggleOffPlayer = PlayerManager.Instance.GetPlayerByClientId(clientId);
+                        Player toggleOffPlayer = PlayerRegistry.GetPlayerByClientId(clientId);
                         if (toggleOffPlayer == null || !toggleOffPlayer)
                             break;
 
-                        string toggleOffPlayerSteamId = toggleOffPlayer.SteamId.Value.ToString();
+                        string toggleOffPlayerSteamId = toggleOffPlayer.SteamId;
 
                         if (!IsAdmin(toggleOffPlayerSteamId))
                             break;
@@ -4519,11 +4945,11 @@ namespace oomtm450PuckMod_Ruleset {
                         break;
 
                     case TOGGLE_ICING_DATANAME: // SERVER-SIDE : Toggle icing rule.
-                        Player toggleIcePlayer = PlayerManager.Instance.GetPlayerByClientId(clientId);
+                        Player toggleIcePlayer = PlayerRegistry.GetPlayerByClientId(clientId);
                         if (toggleIcePlayer == null || !toggleIcePlayer)
                             break;
 
-                        string toggleIcePlayerSteamId = toggleIcePlayer.SteamId.Value.ToString();
+                        string toggleIcePlayerSteamId = toggleIcePlayer.SteamId;
 
                         if (!IsAdmin(toggleIcePlayerSteamId))
                             break;
@@ -4546,11 +4972,11 @@ namespace oomtm450PuckMod_Ruleset {
                         break;
 
                     case TOGGLE_GINTERFERENCE_DATANAME: // SERVER-SIDE : Toggle gint rule.
-                        Player toggleGIntPlayer = PlayerManager.Instance.GetPlayerByClientId(clientId);
+                        Player toggleGIntPlayer = PlayerRegistry.GetPlayerByClientId(clientId);
                         if (toggleGIntPlayer == null || !toggleGIntPlayer)
                             break;
 
-                        string toggleGIntPlayerSteamId = toggleGIntPlayer.SteamId.Value.ToString();
+                        string toggleGIntPlayerSteamId = toggleGIntPlayer.SteamId;
 
                         if (!IsAdmin(toggleGIntPlayerSteamId))
                             break;
@@ -4576,11 +5002,11 @@ namespace oomtm450PuckMod_Ruleset {
                         if (dataStr != "1")
                             break;
 
-                        Player toggleDefIcePlayer = PlayerManager.Instance.GetPlayerByClientId(clientId);
+                        Player toggleDefIcePlayer = PlayerRegistry.GetPlayerByClientId(clientId);
                         if (toggleDefIcePlayer == null || !toggleDefIcePlayer)
                             break;
 
-                        string toggleDefIcePlayerSteamId = toggleDefIcePlayer.SteamId.Value.ToString();
+                        string toggleDefIcePlayerSteamId = toggleDefIcePlayer.SteamId;
 
                         if (!IsAdmin(toggleDefIcePlayerSteamId))
                             break;
@@ -4599,6 +5025,86 @@ namespace oomtm450PuckMod_Ruleset {
             catch (Exception ex) {
                 Logging.LogError($"Error in {nameof(ReceiveData)}.\n{ex}", ServerConfig);
             }
+        }
+
+        private static void PlayRefSoundPending(string dataStr, PlayerTeam team) {
+            RefSoundDelayer.Schedule(dataStr + (team == PlayerTeam.Blue ? "b" : "r"), true,
+                () => PlayRefSoundPendingNow(dataStr, team));
+        }
+
+        private static void PlayRefSoundCancelled(string dataStr, PlayerTeam team) {
+            RefSoundDelayer.Schedule(dataStr + (team == PlayerTeam.Blue ? "b" : "r"), false,
+                () => PlayRefSoundCancelledNow(dataStr, team));
+        }
+
+        private static void PlayRefSoundPendingNow(string dataStr, PlayerTeam team) {
+            if (Managers.Game.Phase != GamePhase.Play)
+                return;
+
+            if (dataStr == RefSignals.OFFSIDE_LINESMAN && IsPuckInOwnZone(team))
+                return;
+
+            string refCallSound = "";
+            switch (dataStr) {
+                case RefSignals.ICING_LINESMAN:
+                    refCallSound = $"icing_on_{_refSoundsRNG.Next(1, ICING_PENDING_AUDIO_COUNT + 1)}";
+                    break;
+
+                case RefSignals.OFFSIDE_LINESMAN:
+                    refCallSound = $"offside_on_{_refSoundsRNG.Next(1, OFFSIDE_PENDING_AUDIO_COUNT + 1)}";
+                    break;
+            }
+
+            if (string.IsNullOrEmpty(refCallSound))
+                return;
+
+            ModEvents.TriggerEvent(
+                Codebase.Constants.SOUNDS_MOD_NAME + "Event_PlaySound",
+                new Dictionary<string, object> {
+                    { "name", refCallSound },
+                    { "type", dataStr + (team == PlayerTeam.Blue ? "b" : "r") },
+                    { "cancelcurrent", true },
+                    { "volume", ClientConfig.RefereeSoundsVolume * 0.35f },
+                }
+            );
+        }
+
+        private static void PlayRefSoundCancelledNow(string dataStr, PlayerTeam team) {
+            if (dataStr == RefSignals.OFFSIDE_LINESMAN && IsPuckInOwnZone(team))
+                return;
+
+            string refCallSound = "";
+            switch (dataStr) {
+                case RefSignals.ICING_LINESMAN:
+                    refCallSound = $"icing_off_{_refSoundsRNG.Next(1, ICING_CANCELLED_AUDIO_COUNT + 1)}";
+                    break;
+
+                case RefSignals.OFFSIDE_LINESMAN:
+                    refCallSound = $"offside_off_{_refSoundsRNG.Next(1, OFFSIDE_CANCELLED_AUDIO_COUNT + 1)}";
+                    break;
+            }
+
+            if (string.IsNullOrEmpty(refCallSound))
+                return;
+
+            ModEvents.TriggerEvent(
+                Codebase.Constants.SOUNDS_MOD_NAME + "Event_PlaySound",
+                new Dictionary<string, object> {
+                    { "name", refCallSound },
+                    { "type", dataStr + (team == PlayerTeam.Blue ? "b" : "r") },
+                    { "cancelcurrent", true },
+                    { "volume", ClientConfig.RefereeSoundsVolume * 0.35f },
+                }
+            );
+        }
+
+        private static bool IsPuckInOwnZone(PlayerTeam team) {
+            Puck puck = PuckRegistry.GetPuck();
+            if (puck == null || !puck)
+                return false;
+
+            Codebase.Zone puckZone = ZoneFunc.GetZone(puck.Rigidbody.transform.position, ZoneFunc.DEFAULT_ZONE, Codebase.Constants.PUCK_RADIUS);
+            return ZoneFunc.GetTeamZones(team).Contains(puckZone);
         }
 
         internal static void FreezeStick(Stick stick) {
@@ -4622,7 +5128,7 @@ namespace oomtm450PuckMod_Ruleset {
 
             FaceoffState lastGoal = _goals[team].Last();
 
-            if (lastGoal.IsOvertime && GameManager.Instance.Phase == GamePhase.Replay) // TODO : Fix OT goal disallow.
+            if (lastGoal.IsOvertime && Managers.Game.Phase == GamePhase.Replay) // TODO : Fix OT goal disallow.
                 return false;
 
             if (!isAdmin && (DateTime.UtcNow - lastGoal.DateTime).TotalMilliseconds > 30000) // TODO : Config.
@@ -4639,12 +5145,12 @@ namespace oomtm450PuckMod_Ruleset {
         }
 
         private static void RefCallFaceoff(int tick, int period, int blueScore, int redScore, bool isOvertime, bool ignoreIsPaused = false) {
-            if (GameManager.Instance.Phase == GamePhase.Replay) {
-                GameManager.Instance.Server_SetGameState(null, null, period, blueScore, redScore, isOvertime);
+            if (Managers.Game.Phase == GamePhase.Replay) {
+                Managers.Game.Server_SetGameState(null, null, period, blueScore, redScore, isOvertime);
                 ChangedPhase = true;
             }
             else {
-                GameManager.Instance.Server_SetGameState(GamePhase.Play, tick, period, blueScore, redScore, isOvertime);
+                Managers.Game.Server_SetGameState(GamePhase.Play, tick, period, blueScore, redScore, isOvertime);
                 if (ignoreIsPaused)
                     _paused = false;
                 DoFaceoff("", "", 2000, 2500, true, false); // TODO : Config.
@@ -4664,7 +5170,7 @@ namespace oomtm450PuckMod_Ruleset {
                 if (puck.Rigidbody.transform.position.x > 0)
                     faceoffSpot = FaceoffSpot.RedTeamDZoneRight;
                 else
-                    faceoffSpot = FaceoffSpot.RedTeamDZoneRight;
+                    faceoffSpot = FaceoffSpot.RedTeamDZoneLeft;
             }
 
             _goals[byTeam].Add(new FaceoffState {
@@ -4723,6 +5229,9 @@ namespace oomtm450PuckMod_Ruleset {
                 ServerConfig.Penalty.GoalieInterference = false;
                 ServerConfig.Penalty.Interference = false;
                 ServerConfig.Penalty.Roughing = false;
+                ServerConfig.Penalty.Slashing = false;
+                ServerConfig.Penalty.HighStick = false;
+                ServerConfig.Penalty.Hooking = false;
 
                 ServerConfig.GInt.BlueTeam = false;
                 ServerConfig.GInt.RedTeam = false;
@@ -4760,7 +5269,7 @@ namespace oomtm450PuckMod_Ruleset {
             if (player == null || !player)
                 return false;
 
-            string playerSteamId = player.SteamId.Value.ToString();
+            string playerSteamId = player.SteamId;
 
             if (string.IsNullOrEmpty(playerSteamId))
                 return false;
@@ -4777,6 +5286,16 @@ namespace oomtm450PuckMod_Ruleset {
                     return;
 
                 GameObject barrierCollider = GameObject.Find("Barrier Collider");
+                if (!barrierCollider) {
+                    // The level might not be loaded yet, or the object was renamed by a game update.
+                    if (!_barrierColliderNotFoundLogged && SystemFunc.IsLevelScene(SceneManager.GetActiveScene())) {
+                        _barrierColliderNotFoundLogged = true;
+                        Logging.LogError($"\"Barrier Collider\" object was not found in {nameof(LowerBarriers)}. The barriers were not lowered.", ServerConfig);
+                    }
+
+                    return;
+                }
+
                 barrierCollider.transform.position = new Vector3(barrierCollider.transform.position.x, (boardWindowsDefaultHeight * arenaScaleY) + arenaOffsetY, barrierCollider.transform.position.z);
                 Logging.Log($"Lowered Barrier Collider to {(boardWindowsDefaultHeight * arenaScaleY) + arenaOffsetY} (arenaScaleY {arenaScaleY}) (arenaOffsetY {arenaOffsetY})", ServerConfig, true);
 
@@ -4855,7 +5374,7 @@ namespace oomtm450PuckMod_Ruleset {
         }
 
         private static void IcingStaminaDrainLogic(PlayerTeam team, bool addDrainAmount = true) {
-            int remainingPlayTick = GameManager.Instance.Tick;
+            int remainingPlayTick = Managers.Game.Tick;
             if (addDrainAmount) {
                 if (_lastIcing[TeamFunc.GetOtherTeam(team)] > _lastIcing[team] && _lastIcing[team] - remainingPlayTick <= ServerConfig.Icing.StaminaDrainDivisionAmountPenaltyTime)
                     _icingStaminaDrainPenaltyAmount[team] += 1;
@@ -4963,16 +5482,14 @@ namespace oomtm450PuckMod_Ruleset {
         }
 
         private static void ServerManager_Update_IcingLogic(PlayerTeam team, Puck puck, Dictionary<PlayerTeam, bool?> icingHasToBeWarned) {
-            if (!IsIcingEnabled(team))
+            if (!IsIcingEnabled(team) || (icingHasToBeWarned[team] != null && !((bool)icingHasToBeWarned[team])))
                 return;
 
-            PlayerTeam otherTeam = TeamFunc.GetOtherTeam(team);
-
             if (!IsIcingPossible(puck, team, false) && _isIcingActive[team]) {
-                _isIcingActive[team] = false;
                 WarnIcing(false, team);
+                ResetIcing(team, true);
             }
-            else if (!_isIcingActive[team] && IsIcingPossible(puck, team) && _puckZone == ZoneFunc.GetTeamZones(otherTeam)[1]) {
+            else if (!_isIcingActive[team] && IsIcingPossible(puck, team) && _puckZone == ZoneFunc.GetTeamZones(TeamFunc.GetOtherTeam(team))[1]) {
                 _puckLastStateBeforeCall[Rule.Icing] = (puck.Rigidbody.transform.position, _puckZone);
                 _isIcingActiveTimers[team].Change((int)(ServerConfig.Icing.MaxActiveTime * _arenaScaleZ), Timeout.Infinite);
                 icingHasToBeWarned[team] = true;
@@ -4995,7 +5512,7 @@ namespace oomtm450PuckMod_Ruleset {
                     Logging.LogWarning($"Server game version is {Application.version} and not {Codebase.Constants.CURRENT_APPLICATION_VERSION} !", ServerConfig);
 
                 _harmony.PatchAll();
-                UnpatchStickFreezeFunctions();
+                //UnpatchStickFreezeFunctions();
 
                 Logging.Log($"Enabled.", ServerConfig, true);
 
@@ -5025,14 +5542,14 @@ namespace oomtm450PuckMod_Ruleset {
                 Logging.Log("Subscribing to events.", ServerConfig, true);
 
                 if (ServerFunc.IsDedicatedServer()) {
-                    EventManager.AddEventListener(nameof(Event_Everyone_OnClientConnected), Event_Everyone_OnClientConnected);
-                    EventManager.AddEventListener(nameof(Event_Everyone_OnClientDisconnected), Event_Everyone_OnClientDisconnected);
-                    EventManager.AddEventListener(nameof(Event_Everyone_OnPlayerGameStateChanged), Event_Everyone_OnPlayerGameStateChanged);
-                    EventManager.AddEventListener(Codebase.Constants.RULESET_MOD_NAME, Event_OnRulesetTrigger);
-                    EventManager.AddEventListener(nameof(Event_Everyone_OnPlayerBodySpawned), Event_Everyone_OnPlayerBodySpawned);
-                    EventManager.AddEventListener(nameof(Event_CompetitiveAdjustments_OnArenaSync), Event_CompetitiveAdjustments_OnArenaSync);
-                    EventManager.AddEventListener(nameof(Event_Everyone_OnPlayerBodyIsSprintingChanged), Event_Everyone_OnPlayerBodyIsSprintingChanged);
-                    EventManager.AddEventListener(nameof(Event_Server_OnPlayerRequestTeam), Event_Server_OnPlayerRequestTeam);
+                    EventManager.Subscribe<ClientConnectedToServer>(Event_Everyone_OnClientConnected);
+                    EventManager.Subscribe<ClientDisconnectedFromServer>(Event_Everyone_OnClientDisconnected);
+                    EventManager.Subscribe<PlayerGameStateChanged>(Event_Everyone_OnPlayerGameStateChanged);
+                    ModEvents.AddEventListener(Codebase.Constants.RULESET_MOD_NAME, Event_OnRulesetTrigger);
+                    EventManager.Subscribe<PlayerBodySpawned>(Event_Everyone_OnPlayerBodySpawned);
+                    ModEvents.AddEventListener(nameof(Event_CompetitiveAdjustments_OnArenaSync), Event_CompetitiveAdjustments_OnArenaSync);
+                    EventManager.Subscribe<PlayerBodyIsSprintingChanged>(Event_Everyone_OnPlayerBodyIsSprintingChanged);
+                    EventManager.Subscribe<PlayerTeamChangeRequested>(Event_Server_OnPlayerRequestTeam);
 
                     if (ServerConfig.Faceoff.FreezeSkatersBeforeDrop || ServerConfig.Faceoff.FreezeGoaliesBeforeDrop) {
                         // Create player unfreezer/tether system
@@ -5041,16 +5558,12 @@ namespace oomtm450PuckMod_Ruleset {
                         UnityEngine.Object.DontDestroyOnLoad(playerUnfreezerObj);
                     }
 
-                    if (ServerConfig.Faceoff.EnableViolations) {
-                        // Create puck validator
-                        GameObject puckValidatorObj = new GameObject("FaceOffPuckValidator");
-                        _puckValidator = puckValidatorObj.AddComponent<FaceOffPuckValidator>();
-                        UnityEngine.Object.DontDestroyOnLoad(puckValidatorObj);
-                    }
+                    if (ServerConfig.Faceoff.EnableViolations)
+                        CreatePuckValidator();
                 }
                 else {
-                    EventManager.AddEventListener(nameof(Event_OnSceneLoaded), Event_OnSceneLoaded);
-                    EventManager.AddEventListener(nameof(Event_OnClientStopped), Event_OnClientStopped);
+                    EventManager.Subscribe<SceneLoaded>(Event_OnSceneLoaded);
+                    EventManager.Subscribe<ClientStopped>(Event_OnClientStopped);
                 }
 
                 Logging.Log("Unpatching unused code depending on ServerConfig.", ServerConfig, true);
@@ -5060,7 +5573,7 @@ namespace oomtm450PuckMod_Ruleset {
                         _harmony.Unpatch(typeof(PhysicsManager).GetMethod("Update", BindingFlags.NonPublic | BindingFlags.Instance), typeof(PhysicsManager_Update_PuckLoop_Patch).GetMethod("Postfix"));
 
                     if (!ServerConfig.Faceoff.UseCustomFaceoff) {
-                        _harmony.Unpatch(typeof(PuckManager).GetMethod(nameof(PuckManager.Server_SpawnPuck)), typeof(PuckManager_Server_SpawnPuck_Patch).GetMethod("Prefix"));
+                        _harmony.Unpatch(typeof(PuckManager).GetMethod("SpawnPuck", BindingFlags.NonPublic | BindingFlags.Instance), typeof(PuckManager_SpawnPuck_Patch).GetMethod("Prefix"));
                         _harmony.Unpatch(typeof(Player).GetMethod(nameof(Player.Server_SpawnCharacter)), typeof(Player_Server_SpawnCharacter_Patch).GetMethod("Postfix"));
                     }
 
@@ -5069,8 +5582,8 @@ namespace oomtm450PuckMod_Ruleset {
                 else {
                     _harmony.Unpatch(typeof(PhysicsManager).GetMethod("Update", BindingFlags.NonPublic | BindingFlags.Instance), typeof(PhysicsManager_Update_PuckLoop_Patch).GetMethod("Postfix"));
                     _harmony.Unpatch(typeof(PhysicsManager).GetMethod("Update", BindingFlags.NonPublic | BindingFlags.Instance), typeof(PhysicsManager_Update_Patch).GetMethod("Postfix"));
-                    _harmony.Unpatch(typeof(BaseGameMode<BaseGameModeConfig>).GetMethod("OnGameStateChanged", BindingFlags.NonPublic | BindingFlags.Instance), typeof(BaseGameMode_OnGameStateChanged_Patch).GetMethod("Prefix"));
-                    _harmony.Unpatch(typeof(BaseGameMode<BaseGameModeConfig>).GetMethod("OnGameStateChanged", BindingFlags.NonPublic | BindingFlags.Instance), typeof(BaseGameMode_OnGameStateChanged_Patch).GetMethod("Postfix"));
+                    _harmony.Unpatch(typeof(BaseGameMode<BaseGameModeConfig>).GetMethod("HandleGameStateChanged", BindingFlags.NonPublic | BindingFlags.Instance), typeof(BaseGameMode_HandleGameStateChanged_Patch).GetMethod("Prefix"));
+                    _harmony.Unpatch(typeof(BaseGameMode<BaseGameModeConfig>).GetMethod("HandleGameStateChanged", BindingFlags.NonPublic | BindingFlags.Instance), typeof(BaseGameMode_HandleGameStateChanged_Patch).GetMethod("Postfix"));
                 }
 
                 _harmonyPatched = true;
@@ -5111,20 +5624,20 @@ namespace oomtm450PuckMod_Ruleset {
                 Logging.Log("Unsubscribing from events.", ServerConfig, true);
                 NetworkCommunication.RemoveFromNotLogList(DATA_NAMES_TO_IGNORE);
                 if (ServerFunc.IsDedicatedServer()) {
-                    EventManager.RemoveEventListener(nameof(Event_Everyone_OnClientConnected), Event_Everyone_OnClientConnected);
-                    EventManager.RemoveEventListener(nameof(Event_Everyone_OnClientDisconnected), Event_Everyone_OnClientDisconnected);
-                    EventManager.RemoveEventListener(nameof(Event_Everyone_OnPlayerGameStateChanged), Event_Everyone_OnPlayerGameStateChanged);
-                    EventManager.RemoveEventListener(Codebase.Constants.RULESET_MOD_NAME, Event_OnRulesetTrigger);
-                    EventManager.RemoveEventListener(nameof(Event_Everyone_OnPlayerBodySpawned), Event_Everyone_OnPlayerBodySpawned);
-                    EventManager.RemoveEventListener(nameof(Event_CompetitiveAdjustments_OnArenaSync), Event_CompetitiveAdjustments_OnArenaSync);
-                    EventManager.RemoveEventListener(nameof(Event_Everyone_OnPlayerBodyIsSprintingChanged), Event_Everyone_OnPlayerBodyIsSprintingChanged);
-                    EventManager.RemoveEventListener(nameof(Event_Server_OnPlayerRequestTeam), Event_Server_OnPlayerRequestTeam);
+                    EventManager.Unsubscribe<ClientConnectedToServer>(Event_Everyone_OnClientConnected);
+                    EventManager.Unsubscribe<ClientDisconnectedFromServer>(Event_Everyone_OnClientDisconnected);
+                    EventManager.Unsubscribe<PlayerGameStateChanged>(Event_Everyone_OnPlayerGameStateChanged);
+                    ModEvents.RemoveEventListener(Codebase.Constants.RULESET_MOD_NAME, Event_OnRulesetTrigger);
+                    EventManager.Unsubscribe<PlayerBodySpawned>(Event_Everyone_OnPlayerBodySpawned);
+                    ModEvents.RemoveEventListener(nameof(Event_CompetitiveAdjustments_OnArenaSync), Event_CompetitiveAdjustments_OnArenaSync);
+                    EventManager.Unsubscribe<PlayerBodyIsSprintingChanged>(Event_Everyone_OnPlayerBodyIsSprintingChanged);
+                    EventManager.Unsubscribe<PlayerTeamChangeRequested>(Event_Server_OnPlayerRequestTeam);
                     NetworkManager.Singleton?.CustomMessagingManager?.UnregisterNamedMessageHandler(Constants.FROM_CLIENT_TO_SERVER);
                 }
                 else {
-                    EventManager.RemoveEventListener(nameof(Event_OnSceneLoaded), Event_OnSceneLoaded);
-                    EventManager.RemoveEventListener(nameof(Event_OnClientStopped), Event_OnClientStopped);
-                    Event_OnClientStopped(new Dictionary<string, object>());
+                    EventManager.Unsubscribe<SceneLoaded>(Event_OnSceneLoaded);
+                    EventManager.Unsubscribe<ClientStopped>(Event_OnClientStopped);
+                    Event_OnClientStopped(new ClientStopped(false));
                     NetworkManager.Singleton?.CustomMessagingManager?.UnregisterNamedMessageHandler(Constants.FROM_SERVER_TO_CLIENT);
                     //_getStickLocation.Disable();
                 }
@@ -5189,7 +5702,7 @@ namespace oomtm450PuckMod_Ruleset {
         /// <param name="player">Player, player that scored.</param>
         private static void SendSOGDuringGoal(Player player) {
             try {
-                EventManager.TriggerEvent(Codebase.Constants.STATS_MOD_NAME, new Dictionary<string, object> { { Codebase.Constants.SOG, player.SteamId.Value.ToString() } });
+                ModEvents.TriggerEvent(Codebase.Constants.STATS_MOD_NAME, new Dictionary<string, object> { { Codebase.Constants.SOG, player.SteamId } });
                 if (!NetworkCommunication.GetDataNamesToIgnore().Contains(Codebase.Constants.SOG))
                     Logging.Log($"Sent data \"{Codebase.Constants.SOG}\" to {Codebase.Constants.STATS_MOD_NAME}.", ServerConfig);
             }
@@ -5201,7 +5714,7 @@ namespace oomtm450PuckMod_Ruleset {
         internal static void PauseGame(bool callStopTicking = true) {
             if (callStopTicking) {
                 PenaltyModule.PausePenalties();
-                GameManager.Instance.Server_StopTicking();
+                Managers.Game.Server_StopTicking();
             }
             else if (!_paused)
                 PenaltyModule.PausePenalties();
@@ -5211,7 +5724,7 @@ namespace oomtm450PuckMod_Ruleset {
 
         internal static void UnpauseGame(GamePhase gamePhase, bool callStartTicking = true) {
             if (callStartTicking)
-                GameManager.Instance.Server_StartTicking();
+                Managers.Game.Server_StartTicking();
 
             if (gamePhase == GamePhase.Play)
                 PenaltyModule.UnpausePenalties();
@@ -5221,10 +5734,8 @@ namespace oomtm450PuckMod_Ruleset {
 
         private static List<PlayerPosition> GetPositions(PlayerTeam team) {
             List<PlayerPosition> positions = new List<PlayerPosition>();
-            Dictionary<PlayerPosition, VisualElement> playerPositions = SystemFunc.GetPrivateField<Dictionary<PlayerPosition, VisualElement>>(typeof(UIPositionSelect), UIManager.Instance.PositionSelect, "playerPositionVisualElementMap");
-
-            foreach (PlayerPosition ppos in playerPositions.Keys) {
-                if (ppos.Team == team)
+            foreach (PlayerPosition ppos in PlayerRegistry.GetPlayerPositions()) {
+                if (ppos && ppos.Team == team)
                     positions.Add(ppos);
             }
 
@@ -5237,7 +5748,7 @@ namespace oomtm450PuckMod_Ruleset {
             List<(string Position, bool IsPenalized)> claimedPositions = new List<(string, bool)>();
             foreach (PlayerPosition playerPosition in positions) {
                 if (playerPosition.IsClaimed) {
-                    string playerSteamId = playerPosition.ClaimedByPlayer.SteamId.Value.ToString();
+                    string playerSteamId = playerPosition.ClaimedByPlayer.SteamId;
                     if (!PenaltyModule.PenalizedPlayers.Any(x => x.Key == playerSteamId) || PenaltyModule.PenalizedPlayers[playerSteamId].Count == 0)
                         claimedPositions.Add((playerPosition.Name, false));
                     else
@@ -5255,7 +5766,7 @@ namespace oomtm450PuckMod_Ruleset {
 
             foreach (PlayerPosition playerPosition in positions) {
                 if (playerPosition.IsClaimed) {
-                    string playerSteamId = playerPosition.ClaimedByPlayer.SteamId.Value.ToString();
+                    string playerSteamId = playerPosition.ClaimedByPlayer.SteamId;
                     if (!PenaltyModule.PenalizedPlayers.Any(x => x.Key == playerSteamId) || PenaltyModule.PenalizedPlayers[playerSteamId].Count == 0) {
                         string positionName = PenaltyModule.FakePlayerPositionForFaceoffByAvailability(playerPosition.Name, team, fakedClaimedPositions);
                         if (!fakedClaimedPositions.Any(x => x.Position == positionName && x.IsPenalized == false))
@@ -5265,6 +5776,23 @@ namespace oomtm450PuckMod_Ruleset {
             }
 
             return fakedClaimedPositions;
+        }
+
+        internal static bool PlayerWasCollidedRecently(string steamId, int milliseconds) {
+            DateTime now = DateTime.UtcNow;
+            return new List<PlayerCollision>(_playerCollisions).Any(x =>
+                (x.Player1SteamId == steamId || x.Player2SteamId == steamId) &&
+                (now - x.DateTime).TotalMilliseconds < milliseconds);
+        }
+
+        internal static string GetPuckCarrierSteamId(bool checkForChallenge = true) {
+            return Codebase.PlayerFunc.GetPlayerSteamIdInPossession(ServerConfig.MinPossessionMilliseconds,
+                ServerConfig.MaxPossessionMilliseconds, _playersCurrentPuckTouch, _lastTimeOnCollisionStayOrExitWasCalled, checkForChallenge);
+        }
+
+        internal static bool PlayerTouchedPuckRecently(string steamId, int milliseconds) {
+            return _playersOnPuckTipIncludedTime.TryGetValue(steamId, out var touch) &&
+                (DateTime.UtcNow - touch.LastTouchTime).TotalMilliseconds < milliseconds;
         }
 
         /// <summary>
@@ -5307,8 +5835,8 @@ namespace oomtm450PuckMod_Ruleset {
                         return true;
 
                     if (_getStickLocation.WasPressedThisFrame()) {
-                        Logging.Log($"Puck scale : {_puckScale}. Puck position : ZMin = {PuckManager.Instance.GetPuck().Rigidbody.transform.position.z - PuckRadius}, ZMax = {PuckManager.Instance.GetPuck().Rigidbody.transform.position.z + PuckRadius}", ClientConfig);
-                        Logging.Log($"Player position : {PlayerManager.Instance.GetLocalPlayer().PlayerBody.Rigidbody.transform.position}", ClientConfig);
+                        Logging.Log($"Puck scale : {_puckScale}. Puck position : ZMin = {PuckRegistry.GetPuck().Rigidbody.transform.position.z - PuckRadius}, ZMax = {PuckRegistry.GetPuck().Rigidbody.transform.position.z + PuckRadius}", ClientConfig);
+                        Logging.Log($"Player position : {PlayerRegistry.LocalPlayer.PlayerBody.Rigidbody.transform.position}", ClientConfig);
                     }
 
                 }
@@ -5419,7 +5947,7 @@ namespace oomtm450PuckMod_Ruleset {
             if (!Ruleset.ServerConfig.RefMode)
                 return;
 
-            string playerSteamId = player.SteamId.Value.ToString();
+            string playerSteamId = player.SteamId;
 
             if (Ruleset.CurrentRefsSteamId.ContainsKey(playerSteamId))
                 return;
@@ -5457,7 +5985,7 @@ namespace oomtm450PuckMod_Ruleset {
                     Ruleset.SystemChatMessages.Add($"Add referee vote expired.");
                     return;
                 }
-                Ruleset.SystemChatMessages.Add($"Add referee #{_addRefVotePlayer.Number.Value} {_addRefVotePlayer.Username.Value} vote expired.");
+                Ruleset.SystemChatMessages.Add($"Add referee #{_addRefVotePlayer.Number} {_addRefVotePlayer.Username} vote expired.");
             },
             null, timeForVoteMilliseconds, Timeout.Infinite);
 
@@ -5488,24 +6016,24 @@ namespace oomtm450PuckMod_Ruleset {
                 if (_addRefVotePlayer == null || !_addRefVotePlayer)
                     return;
 
-                AddRef(_addRefVotePlayer.SteamId.Value.ToString());
+                AddRef(_addRefVotePlayer.SteamId);
             }
             else
-                Ruleset.SystemChatMessages.Add($"Add referee #{_addRefVotePlayer.Number.Value} {_addRefVotePlayer.Username.Value} votes needed {_addRefVotes}/{_addRefVotesNeeded}. (/voteref)");
+                Ruleset.SystemChatMessages.Add($"Add referee #{_addRefVotePlayer.Number} {_addRefVotePlayer.Username} votes needed {_addRefVotes}/{_addRefVotesNeeded}. (/voteref)");
         }
 
         internal static void AddRef(string steamId, bool showMessage = true) {
             if (Ruleset.CurrentRefsSteamId.ContainsKey(steamId))
                 return;
 
-            Player newRef = PlayerManager.Instance.GetPlayerBySteamId(steamId);
+            Player newRef = PlayerRegistry.GetPlayerBySteamId(steamId);
             if (newRef == null || !newRef || newRef.Team != PlayerTeam.Spectator)
                 return;
 
             _lastAddRefVote.AddOrUpdate(steamId, DateTime.UtcNow);
 
             int refModeGameAmount = Ruleset.ServerConfig.RefModeGameAmount;
-            if (GameManager.Instance.Phase == GamePhase.Warmup || GameManager.Instance.Phase == GamePhase.GameOver || GameManager.Instance.Phase == GamePhase.PostGame)
+            if (Managers.Game.Phase == GamePhase.Warmup || Managers.Game.Phase == GamePhase.GameOver || Managers.Game.Phase == GamePhase.PostGame)
                 refModeGameAmount += 1;
 
             Ruleset.CurrentRefsSteamId.Add(steamId, refModeGameAmount);
@@ -5513,8 +6041,8 @@ namespace oomtm450PuckMod_Ruleset {
                 Ruleset.ChangeRefMode(RefMode.Hybrid);
 
             if (showMessage) {
-                Ruleset.SystemChatMessages.Add($"#{newRef.Number.Value} {newRef.Username.Value} is now a referee for {Ruleset.ServerConfig.RefModeGameAmount} game{(Ruleset.ServerConfig.RefModeGameAmount > 1 ? "s" : "")}. ({Ruleset.REF_UI_DEFAULT_KEY} for UI)");
-                Logging.Log($"Added #{newRef.Number.Value} {newRef.Username.Value} [{newRef.SteamId.Value}] as a referee for {Ruleset.ServerConfig.RefModeGameAmount} game{(Ruleset.ServerConfig.RefModeGameAmount > 1 ? "s" : "")}.", Ruleset.ServerConfig);
+                Ruleset.SystemChatMessages.Add($"#{newRef.Number} {newRef.Username} is now a referee for {Ruleset.ServerConfig.RefModeGameAmount} game{(Ruleset.ServerConfig.RefModeGameAmount > 1 ? "s" : "")}. ({Ruleset.REF_UI_DEFAULT_KEY} for UI)");
+                Logging.Log($"Added #{newRef.Number} {newRef.Username} [{newRef.SteamId}] as a referee for {Ruleset.ServerConfig.RefModeGameAmount} game{(Ruleset.ServerConfig.RefModeGameAmount > 1 ? "s" : "")}.", Ruleset.ServerConfig);
             }
         }
 
@@ -5522,7 +6050,7 @@ namespace oomtm450PuckMod_Ruleset {
             if (!Ruleset.ServerConfig.RefMode)
                 return;
 
-            string playerSteamId = player.SteamId.Value.ToString();
+            string playerSteamId = player.SteamId;
 
             if (!Ruleset.CurrentRefsSteamId.ContainsKey(playerSteamId))
                 return;
@@ -5537,7 +6065,7 @@ namespace oomtm450PuckMod_Ruleset {
 
             _removeRefTimer = new Timer((_) => {
                 StopRemoveRef();
-                Ruleset.SystemChatMessages.Add($"Remove referee #{_removeRefVotePlayer.Number.Value} {_removeRefVotePlayer.Username.Value} vote expired.");
+                Ruleset.SystemChatMessages.Add($"Remove referee #{_removeRefVotePlayer.Number} {_removeRefVotePlayer.Username} vote expired.");
             },
             null, timeForVoteMilliseconds, Timeout.Infinite);
 
@@ -5566,7 +6094,7 @@ namespace oomtm450PuckMod_Ruleset {
             if (_removeRefVotes >= _removeRefVotesNeeded)
                 RemoveRef(_removeRefVotePlayerSteamId, true);
             else
-                Ruleset.SystemChatMessages.Add($"Remove referee #{_removeRefVotePlayer.Number.Value} {_removeRefVotePlayer.Username.Value} votes needed {_removeRefVotes}/{_removeRefVotesNeeded}. (/voteremoveref)");
+                Ruleset.SystemChatMessages.Add($"Remove referee #{_removeRefVotePlayer.Number} {_removeRefVotePlayer.Username} votes needed {_removeRefVotes}/{_removeRefVotesNeeded}. (/voteremoveref)");
         }
 
         internal static void RemoveRef(string steamId, bool addCooldown = false) {
@@ -5583,13 +6111,13 @@ namespace oomtm450PuckMod_Ruleset {
             if (_removeRefVotePlayerSteamId == steamId)
                 StopRemoveRef();
             else {
-                removeRefVotePlayer = PlayerManager.Instance.GetPlayerBySteamId(steamId);
+                removeRefVotePlayer = PlayerRegistry.GetPlayerBySteamId(steamId);
                 if (!removeRefVotePlayer)
                     removeRefVotePlayer = null;
             }
 
             if (addCooldown)
-                _lastRemoveRef.Add(steamId, DateTime.UtcNow);
+                _lastRemoveRef.AddOrUpdate(steamId, DateTime.UtcNow);
 
             Ruleset.CurrentRefsSteamId.Remove(steamId);
             if (Ruleset.CurrentRefsSteamId.Count == 0)
@@ -5598,8 +6126,8 @@ namespace oomtm450PuckMod_Ruleset {
             if (removeRefVotePlayer == null || !removeRefVotePlayer)
                 return;
 
-            Ruleset.SystemChatMessages.Add($"#{removeRefVotePlayer.Number.Value} {removeRefVotePlayer.Username.Value} is not a referee anymore.");
-            Logging.Log($"Removed #{removeRefVotePlayer.Number.Value} {removeRefVotePlayer.Username.Value} [{steamId}] as a referee.", Ruleset.ServerConfig);
+            Ruleset.SystemChatMessages.Add($"#{removeRefVotePlayer.Number} {removeRefVotePlayer.Username} is not a referee anymore.");
+            Logging.Log($"Removed #{removeRefVotePlayer.Number} {removeRefVotePlayer.Username} [{steamId}] as a referee.", Ruleset.ServerConfig);
         }
 
         internal static void RemoveAllRefs(bool forceRemoveAll = true) {
@@ -5696,14 +6224,14 @@ namespace oomtm450PuckMod_Ruleset {
 
         internal int FrameCheck { get; set; } = 0;
 
-        internal bool AnyPlayersBehindHashmarks { get; set; } = false;
+        internal bool AnySkaterBehindHashmarks { get; set; } = false;
 
         internal IcingObject() { }
 
-        internal IcingObject(Stopwatch watch, float delta, bool anyPlayersBehindHashmarks) {
+        internal IcingObject(Stopwatch watch, float delta, bool anySkaterBehindHashmarks) {
             Watch = watch;
             Delta = delta;
-            AnyPlayersBehindHashmarks = anyPlayersBehindHashmarks;
+            AnySkaterBehindHashmarks = anySkaterBehindHashmarks;
         }
     }
 

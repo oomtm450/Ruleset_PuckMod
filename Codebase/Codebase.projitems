@@ -10,11 +10,16 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)Configs\IConfig.cs" />
-    <Compile Include="$(MSBuildThisFileDirectory)Configs\ISubConfig.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)configs\ISubConfig.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)SystemFunc\Constants.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)systemfunc\ImpactUtil.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)SystemFunc\LockList.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)SystemFunc\LockDictionary.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)SystemFunc\Logging.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)SystemFunc\GameModeFunc.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)SystemFunc\Managers.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)SystemFunc\ModEvents.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)SystemFunc\PlayerBodyExtensions.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)SystemFunc\NetworkCommunication.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)systemfunc\PausableTimer.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)SystemFunc\PlayerFunc.cs" />
