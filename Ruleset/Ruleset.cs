@@ -1251,9 +1251,8 @@ namespace oomtm450PuckMod_Ruleset {
 
                     if (ServerConfig.Penalty.Slashing) {
                         SlashResult slash = StickOnStickDetector.Evaluate(stick, collision);
-                        Logging.LogDebug($"Slash - IsSlash:{slash.IsSlash} Reason:{slash.Reason} IsAxe:{slash.IsAxe}", ServerConfig);
-                        if (slash.IsSlash)
-                            PenaltyModule.GivePenalty(PenaltyType.Slashing, slash.Attacker, slash.Victim.SteamId);
+                        // A slash is not penalized here : it is confirmed by StickOnStickDetector.ResolvePending (stuck stick check).
+                        Logging.LogDebug($"Slash - IsSlash:{slash.IsSlash}{(slash.IsSlash ? " (pending confirmation)" : "")} Reason:{slash.Reason} IsAxe:{slash.IsAxe}", ServerConfig);
                     }
                 }
                 catch (Exception ex) {
@@ -2087,6 +2086,16 @@ namespace oomtm450PuckMod_Ruleset {
                     return;
 
                 StickOnStickDetector.RecordAll();
+
+                try {
+                    foreach (SlashResult slash in StickOnStickDetector.ResolvePending()) {
+                        if (ServerConfig.Penalty.Slashing && !Paused && Managers.Game.Phase == GamePhase.Play)
+                            PenaltyModule.GivePenalty(PenaltyType.Slashing, slash.Attacker, slash.Victim.SteamId);
+                    }
+                }
+                catch (Exception ex) {
+                    Logging.LogError($"Error in {nameof(PhysicsManager_Update_Patch)} Postfix() slash confirmation.\n{ex}", ServerConfig);
+                }
 
                 Puck puck = null;
                 IReadOnlyList<Player> players = null;

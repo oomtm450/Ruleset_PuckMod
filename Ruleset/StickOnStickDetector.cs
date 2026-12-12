@@ -1,5 +1,6 @@
 ﻿using Codebase;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
@@ -52,6 +53,8 @@ namespace oomtm450PuckMod_Ruleset {
         private const float STUCK_AFTER = 0.2f;    // A session older than this = hooked/stuck, not a swing.
         private const float STUCK_RELEASE_WINDOW = 0.5f; // After a stuck session, the release/fling is not a swing.
 
+        private const float PENDING_MAX_WAIT = 0.5f;     // A pending slash is confirmed after this long at the latest.
+
         private const int PUCK_CONTESTED_MS = 400;
 
         private const float SLASH_MIN_IMPULSE = 5.3f;
@@ -73,6 +76,16 @@ namespace oomtm450PuckMod_Ruleset {
         private static readonly LockDictionary<string, DateTime> _pairCooldown = new LockDictionary<string, DateTime>();
 
         private static readonly LockDictionary<string, float> _recentlyStuck = new LockDictionary<string, float>();
+
+        private struct PendingSlash {
+            internal SlashResult Result;
+            internal string ContactKey;
+            internal string PairKey;
+            internal float Time;
+        }
+
+        // Slashes waiting for confirmation : the call is only made once we know the sticks did not stay stuck together.
+        private static readonly LockList<PendingSlash> _pending = new LockList<PendingSlash>();
 
         #region Tracking
         /// <summary>
@@ -98,6 +111,48 @@ namespace oomtm450PuckMod_Ruleset {
             _pairCooldown.Clear();
             _contacts.Clear();
             _recentlyStuck.Clear();
+            _pending.Clear();
+        }
+
+        /// <summary>
+        /// Call every frame on the server, after RecordAll. Returns the slashes that are now confirmed.
+        /// A slash is detected on the first contact, but if the sticks (or the stick and the victim's body)
+        /// stay in contact after it, the stick was stuck and it is not a slash.
+        /// </summary>
+        internal static List<SlashResult> ResolvePending() {
+            List<SlashResult> confirmed = new List<SlashResult>();
+            if (_pending.Count == 0)
+                return confirmed;
+
+            float now = Time.time;
+            LockList<PendingSlash> pendings = new LockList<PendingSlash>(_pending);
+            _pending.Clear();
+
+            for (int i = 0; i < pendings.Count; i++) {
+                PendingSlash p = pendings[i];
+
+                bool stuck = (_recentlyStuck.TryGetValue(p.ContactKey, out float stuckT) && stuckT >= p.Time)
+                    || StickOnBodyDetector.IsStickHeldOnBody(p.PairKey, STUCK_AFTER, p.Time);
+
+                if (stuck) {
+                    Logging.LogDebug($"SLASH cancelled {p.PairKey} : stick got stuck after the contact", Ruleset.ServerConfig);
+                    continue;
+                }
+
+                bool contactEnded = !_contacts.TryGetValue(p.ContactKey, out ContactSession session) || now - session.Last > CONTACT_GAP;
+                if (!contactEnded && now - p.Time < PENDING_MAX_WAIT) {
+                    _pending.Add(p); // Still touching, keep waiting.
+                    continue;
+                }
+
+                if (!p.Result.Attacker || !p.Result.Victim)
+                    continue;
+
+                Logging.LogDebug($"SLASH confirmed {p.PairKey} Reason:{p.Result.Reason}", Ruleset.ServerConfig);
+                confirmed.Add(p.Result);
+            }
+
+            return confirmed;
         }
 
         // TODO : Replace with the real blade tip point if you have it. The Rigidbody position is only a placeholder.
@@ -255,6 +310,10 @@ namespace oomtm450PuckMod_Ruleset {
 
                 // Cooldown, so one swing is one call.
                 string pairKey = attackerId + ">" + victimId;
+
+                // Attacker's stick was stuck on the victim's body : the release/fling is not a swing.
+                if (StickOnBodyDetector.IsStickHeldOnBody(pairKey, STUCK_AFTER, Time.time - STUCK_RELEASE_WINDOW))
+                    return Fail(result, "Stuck on body / release");
                 DateTime now = DateTime.UtcNow;
                 if (_pairCooldown.TryGetValue(pairKey, out DateTime lastCall) && (now - lastCall).TotalMilliseconds < PAIR_COOLDOWN_MS)
                     return Fail(result, "Pair cooldown");
@@ -366,6 +425,9 @@ namespace oomtm450PuckMod_Ruleset {
                 _pairCooldown[pairKey] = now;
                 result.IsSlash = true;
                 result.Reason = isAxe ? "Axe" : (ctx == SlashContext.VictimHasPuck ? "Slash on puck carrier" : (ctx == SlashContext.VictimHasPuckFromBehind ? "Slash from behind on puck carrier" : (ctx == SlashContext.VictimFromBehind ? "Slash from behind" : "Slash")));
+
+                // Not called right away : ResolvePending confirms it once the sticks have separated without getting stuck.
+                _pending.Add(new PendingSlash { Result = result, ContactKey = contactKey, PairKey = pairKey, Time = Time.time });
                 return result;
             }
             catch (Exception ex) {

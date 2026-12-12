@@ -212,6 +212,13 @@ namespace oomtm450PuckMod_Ruleset {
             return result;
         }
 
+        /// <summary>
+        /// True if the attacker's stick stayed on the victim's body for at least minDuration, with contact at or after the given time.
+        /// </summary>
+        internal static bool IsStickHeldOnBody(string pairKey, float minDuration, float since) {
+            return _hooks.TryGetValue(pairKey, out HookSession session) && session.Last >= since && session.Last - session.Start >= minDuration;
+        }
+
         private static HookSession TouchHookSession(string pairKey, PlayerBody victimBody, float now) {
             float victimSpeed = HorizontalSpeed(victimBody);
 
