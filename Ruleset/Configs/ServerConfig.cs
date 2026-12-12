@@ -403,15 +403,15 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Float, skater's speed threshold to call a charging penalty.
         /// </summary>
-        public float ChargingSpeedThreshold { get; set; } = 8.7f;
+        public float ChargingSpeedThreshold { get; set; } = 8.72f;
         /// <summary>
         /// Int, skater's last sprint timespan threshold to call a charging penalty in milliseconds.
         /// </summary>
-        public int ChargingLastSprintTimeThreshold { get; set; } = 500;
+        public int ChargingLastSprintTimeThreshold { get; set; } = 400;
         /// <summary>
         /// Int, skater's last sprint minimum total time to call a charging penalty in milliseconds.
         /// </summary>
-        public int ChargingMinimumTotalSprintTime { get; set; } = 1400;
+        public int ChargingMinimumTotalSprintTime { get; set; } = 1500;
 
         /// <summary>
         /// Bool, true if slashing is enabled.
