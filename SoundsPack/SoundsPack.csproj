@@ -42,7 +42,6 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Configs\ClientConfig.cs" />
-    <Compile Include="Configs\OldServerConfig.cs" />
     <Compile Include="Configs\ServerConfig.cs" />
     <Compile Include="Constants.cs" />
     <Compile Include="SoundsPack.cs" />
