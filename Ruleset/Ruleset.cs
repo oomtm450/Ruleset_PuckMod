@@ -127,6 +127,12 @@ namespace oomtm450PuckMod_Ruleset {
         private static readonly System.Random _refSoundsRNG = new System.Random(HARDCODED_SEED); // TODO : Get a seed from the server to have same ref sounds.
 
         /// <summary>
+        /// HashSet of string, keys (signal + team) of the ref calls whose pending sound was actually played.
+        /// A cancelled sound is only played if its pending sound was played.
+        /// </summary>
+        private static readonly HashSet<string> _refSoundsPendingPlayed = new HashSet<string>();
+
+        /// <summary>
         /// Bool, true if glass barriers have been lowered.
         /// </summary>
         private static bool _barriersLowered = false;
@@ -4223,6 +4229,7 @@ namespace oomtm450PuckMod_Ruleset {
                     case RefSignals.STOP_SIGNAL: // CLIENT-SIDE : Hide all ref signals in the UI.
                         StopBlueRefSignals(dataStr);
                         StopRedRefSignals(dataStr);
+                        _refSoundsPendingPlayed.Clear();
                         break;
 
                     case Codebase.Constants.PENALIZED_PLAYER_PENDING_DATANAME: // CLIENT-SIDE : A player has received a penalty.
@@ -5070,10 +5077,10 @@ namespace oomtm450PuckMod_Ruleset {
         }
 
         private static void PlayRefSoundPendingNow(string dataStr, PlayerTeam team) {
-            if (Managers.Game.Phase != GamePhase.Play)
+            if (Managers.Game.Phase != GamePhase.Play || Paused || !Logic)
                 return;
 
-            if (dataStr == RefSignals.OFFSIDE_LINESMAN && IsPuckInOwnZone(team))
+            if (dataStr == RefSignals.OFFSIDE_LINESMAN && !IsPuckInOffsideHalf(team))
                 return;
 
             string refCallSound = "";
@@ -5090,11 +5097,14 @@ namespace oomtm450PuckMod_Ruleset {
             if (string.IsNullOrEmpty(refCallSound))
                 return;
 
+            string key = dataStr + (team == PlayerTeam.Blue ? "b" : "r");
+            _refSoundsPendingPlayed.Add(key);
+
             ModEvents.TriggerEvent(
                 Codebase.Constants.SOUNDS_MOD_NAME + "Event_PlaySound",
                 new Dictionary<string, object> {
                     { "name", refCallSound },
-                    { "type", dataStr + (team == PlayerTeam.Blue ? "b" : "r") },
+                    { "type", key },
                     { "cancelcurrent", true },
                     { "volume", ClientConfig.RefereeSoundsVolume * 0.35f },
                 }
@@ -5102,7 +5112,14 @@ namespace oomtm450PuckMod_Ruleset {
         }
 
         private static void PlayRefSoundCancelledNow(string dataStr, PlayerTeam team) {
-            if (dataStr == RefSignals.OFFSIDE_LINESMAN && IsPuckInOwnZone(team))
+            // Only play the cancelled sound if the pending sound of the same call was actually played.
+            if (!_refSoundsPendingPlayed.Remove(dataStr + (team == PlayerTeam.Blue ? "b" : "r")))
+                return;
+
+            if (Managers.Game.Phase != GamePhase.Play || Paused || !Logic)
+                return;
+
+            if (dataStr == RefSignals.OFFSIDE_LINESMAN && !IsPuckInOffsideHalf(team))
                 return;
 
             string refCallSound = "";
@@ -5130,13 +5147,18 @@ namespace oomtm450PuckMod_Ruleset {
             );
         }
 
-        private static bool IsPuckInOwnZone(PlayerTeam team) {
+        /// <summary>
+        /// Function that returns true if the puck is in the half of the ice where the offside of the given team is called (the other team's half).
+        /// </summary>
+        /// <param name="team">PlayerTeam, team that is offside.</param>
+        /// <returns>Bool, true if the puck is in the other team's half of the ice.</returns>
+        private static bool IsPuckInOffsideHalf(PlayerTeam team) {
             Puck puck = PuckRegistry.GetPuck();
             if (puck == null || !puck)
                 return false;
 
             Codebase.Zone puckZone = ZoneFunc.GetZone(puck.Rigidbody.transform.position, ZoneFunc.DEFAULT_ZONE, Codebase.Constants.PUCK_RADIUS);
-            return ZoneFunc.GetTeamZones(team).Contains(puckZone);
+            return ZoneFunc.GetTeamZones(TeamFunc.GetOtherTeam(team), true).Contains(puckZone);
         }
 
         internal static void FreezeStick(Stick stick) {
