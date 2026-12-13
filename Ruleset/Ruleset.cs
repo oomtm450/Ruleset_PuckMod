@@ -3252,6 +3252,21 @@ namespace oomtm450PuckMod_Ruleset {
             _lastForceOnPlayerPlayerSteamId = "";
         }
 
+        /// <summary>
+        /// Method that removes the offside state of a player and calls off the offside warning of his team if he was the only one offside.
+        /// </summary>
+        /// <param name="playerSteamId">String, Steam Id of the player.</param>
+        private static void RemovePlayerOffside(string playerSteamId) {
+            if (string.IsNullOrEmpty(playerSteamId) || !_isOffside.TryGetValue(playerSteamId, out OffsideObject offsideValue))
+                return;
+
+            _isOffside.Remove(playerSteamId);
+
+            // Remove offside warning.
+            if (offsideValue != null && offsideValue.IsOffside && !IsOffside(offsideValue.Team))
+                WarnOffside(false, offsideValue.Team);
+        }
+
         private static void ResetOffsides() {
             _isOffside.Clear();
         }
@@ -3826,11 +3841,37 @@ namespace oomtm450PuckMod_Ruleset {
         }
 
         /// <summary>
+        /// Method called when a player changes position.
+        /// Used to remove the offside state of the player, since he is not on the ice at the same place anymore.
+        /// </summary>
+        /// <param name="message">PlayerPositionChanged, content of the event.</param>
+        public static void Event_Server_OnPlayerPositionChanged(PlayerPositionChanged message) {
+            try {
+                if (message.Player)
+                    RemovePlayerOffside(message.Player.SteamId);
+            }
+            catch (Exception ex) {
+                Logging.LogError($"Error in {nameof(Event_Server_OnPlayerPositionChanged)}.\n{ex}", ServerConfig);
+            }
+        }
+
+        /// <summary>
         /// Method called when a player changes their state.
         /// Used to set a link between steamIds and clientIds.
         /// </summary>
         /// <param name="message">Dictionary of string and object, content of the event.</param>
         public static void Event_Everyone_OnPlayerGameStateChanged(PlayerGameStateChanged message) { // TODO : Optimize by using another function that gets called less often.
+            // A player that changes team, role or phase (position select, spectate, etc.) during play is not on the ice for his old team anymore,
+            // so his offside state is removed. It is computed again when the player is back on the ice.
+            try {
+                if (message.Player && (message.OldGameState.Team != message.NewGameState.Team || message.OldGameState.Role != message.NewGameState.Role ||
+                    message.OldGameState.Phase != message.NewGameState.Phase))
+                    RemovePlayerOffside(message.Player.SteamId);
+            }
+            catch (Exception ex) {
+                Logging.LogError($"Error in {nameof(Event_Everyone_OnPlayerGameStateChanged)} offside.\n{ex}", ServerConfig);
+            }
+
             // Use the event to link client Ids to Steam Ids.
             Dictionary<ulong, (string SteamId, string Username)> playersInfo_ToChange = new Dictionary<ulong, (string, string)>();
             foreach (var kvp in PlayerFunc.Players_ClientId_SteamId) {
@@ -3938,16 +3979,7 @@ namespace oomtm450PuckMod_Ruleset {
                     return;
                 }
 
-                try {
-                    var offsideValue = _isOffside[clientSteamId];
-                    _isOffside.Remove(clientSteamId);
-                    // Remove offside warning.
-                    if (offsideValue.IsOffside && !IsOffside(offsideValue.Team))
-                        WarnOffside(false, offsideValue.Team);
-                }
-                catch {
-                    _isOffside.Remove(clientSteamId);
-                }
+                RemovePlayerOffside(clientSteamId);
 
                 _playersZone.Remove(clientSteamId);
                 _playersCurrentPuckTouch.Remove(clientSteamId);
@@ -5545,6 +5577,7 @@ namespace oomtm450PuckMod_Ruleset {
                     EventManager.Subscribe<ClientConnectedToServer>(Event_Everyone_OnClientConnected);
                     EventManager.Subscribe<ClientDisconnectedFromServer>(Event_Everyone_OnClientDisconnected);
                     EventManager.Subscribe<PlayerGameStateChanged>(Event_Everyone_OnPlayerGameStateChanged);
+                    EventManager.Subscribe<PlayerPositionChanged>(Event_Server_OnPlayerPositionChanged);
                     ModEvents.AddEventListener(Codebase.Constants.RULESET_MOD_NAME, Event_OnRulesetTrigger);
                     EventManager.Subscribe<PlayerBodySpawned>(Event_Everyone_OnPlayerBodySpawned);
                     ModEvents.AddEventListener(nameof(Event_CompetitiveAdjustments_OnArenaSync), Event_CompetitiveAdjustments_OnArenaSync);
@@ -5627,6 +5660,7 @@ namespace oomtm450PuckMod_Ruleset {
                     EventManager.Unsubscribe<ClientConnectedToServer>(Event_Everyone_OnClientConnected);
                     EventManager.Unsubscribe<ClientDisconnectedFromServer>(Event_Everyone_OnClientDisconnected);
                     EventManager.Unsubscribe<PlayerGameStateChanged>(Event_Everyone_OnPlayerGameStateChanged);
+                    EventManager.Unsubscribe<PlayerPositionChanged>(Event_Server_OnPlayerPositionChanged);
                     ModEvents.RemoveEventListener(Codebase.Constants.RULESET_MOD_NAME, Event_OnRulesetTrigger);
                     EventManager.Unsubscribe<PlayerBodySpawned>(Event_Everyone_OnPlayerBodySpawned);
                     ModEvents.RemoveEventListener(nameof(Event_CompetitiveAdjustments_OnArenaSync), Event_CompetitiveAdjustments_OnArenaSync);
