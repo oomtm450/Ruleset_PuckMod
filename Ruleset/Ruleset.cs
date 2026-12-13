@@ -5041,7 +5041,7 @@ namespace oomtm450PuckMod_Ruleset {
             if (Managers.Game.Phase != GamePhase.Play)
                 return;
 
-            if (dataStr == RefSignals.OFFSIDE_LINESMAN && IsPuckInOwnZone(team))
+            if (dataStr == RefSignals.OFFSIDE_LINESMAN && !IsPuckInOffsideHalf(team))
                 return;
 
             string refCallSound = "";
@@ -5070,7 +5070,7 @@ namespace oomtm450PuckMod_Ruleset {
         }
 
         private static void PlayRefSoundCancelledNow(string dataStr, PlayerTeam team) {
-            if (dataStr == RefSignals.OFFSIDE_LINESMAN && IsPuckInOwnZone(team))
+            if (dataStr == RefSignals.OFFSIDE_LINESMAN && !IsPuckInOffsideHalf(team))
                 return;
 
             string refCallSound = "";
@@ -5098,13 +5098,18 @@ namespace oomtm450PuckMod_Ruleset {
             );
         }
 
-        private static bool IsPuckInOwnZone(PlayerTeam team) {
+        /// <summary>
+        /// Function that returns true if the puck is in the half of the ice where the offside of the given team is called (the other team's half).
+        /// </summary>
+        /// <param name="team">PlayerTeam, team that is offside.</param>
+        /// <returns>Bool, true if the puck is in the other team's half of the ice.</returns>
+        private static bool IsPuckInOffsideHalf(PlayerTeam team) {
             Puck puck = PuckRegistry.GetPuck();
             if (puck == null || !puck)
                 return false;
 
             Codebase.Zone puckZone = ZoneFunc.GetZone(puck.Rigidbody.transform.position, ZoneFunc.DEFAULT_ZONE, Codebase.Constants.PUCK_RADIUS);
-            return ZoneFunc.GetTeamZones(team).Contains(puckZone);
+            return ZoneFunc.GetTeamZones(TeamFunc.GetOtherTeam(team), true).Contains(puckZone);
         }
 
         internal static void FreezeStick(Stick stick) {
