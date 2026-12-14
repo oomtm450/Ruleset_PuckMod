@@ -2,6 +2,7 @@
 using HarmonyLib;
 using Newtonsoft.Json;
 using oomtm450PuckMod_Stats.Configs;
+using Steamworks;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -899,6 +900,13 @@ namespace oomtm450PuckMod_Stats {
                                 string lastPlayerOnPuckTipIncludedSteamId = _lastPlayerOnPuckTipIncludedSteamId[_lastTeamOnPuckTipIncluded].SteamId;
 
                                 if (string.IsNullOrEmpty(lastPlayerOnPuckTipIncludedSteamId))
+                                    return;
+
+                                Player postPlayer = PlayerRegistry.GetPlayerBySteamId(lastPlayerOnPuckTipIncludedSteamId);
+                                if (postPlayer == null || !postPlayer)
+                                    return;
+
+                                if (Codebase.PlayerFunc.IsGoalie(postPlayer))
                                     return;
 
                                 if (!_posts.TryGetValue(lastPlayerOnPuckTipIncludedSteamId, out (int, DateTime) _))
