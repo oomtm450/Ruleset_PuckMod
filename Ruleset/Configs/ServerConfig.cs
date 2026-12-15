@@ -464,7 +464,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Int, time in the box for a fighting penalty in milliseconds.
         /// </summary>
-        public int FightingTime { get; set; } = 120000;
+        public int FightingTime { get; set; } = 90000;
 
         /// <summary>
         /// Bool, true if the numeric values has to be replaced be the default ones. Make this false to use custom values.
