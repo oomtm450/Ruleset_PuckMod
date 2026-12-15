@@ -3717,6 +3717,27 @@ namespace oomtm450PuckMod_Ruleset {
 
                             break;
 
+                        case Codebase.Constants.GIVE_PENALTY_DATANAME: // SERVER-SIDE : Give a penalty requested by another mod.
+                            if (!message.TryGetValue(Codebase.Constants.PENALTY_TYPE_DATANAME, out object penaltyTypeObj) || penaltyTypeObj == null)
+                                break;
+
+                            if (!Enum.TryParse(penaltyTypeObj.ToString(), true, out PenaltyType eventPenaltyType) || !Enum.IsDefined(typeof(PenaltyType), eventPenaltyType)) {
+                                Logging.LogError($"Unknown penalty type \"{penaltyTypeObj}\" received in {nameof(Event_OnRulesetTrigger)}.", ServerConfig);
+                                break;
+                            }
+
+                            string eventReceivingPlayerSteamId = "";
+                            if (message.TryGetValue(Codebase.Constants.PENALTY_RECEIVING_PLAYER_DATANAME, out object receivingPlayerObj) && receivingPlayerObj != null)
+                                eventReceivingPlayerSteamId = receivingPlayerObj.ToString();
+
+                            Player eventPenalizedPlayer = PlayerRegistry.GetPlayerBySteamId(value);
+                            if (eventPenalizedPlayer == null || !eventPenalizedPlayer)
+                                break;
+
+                            bool penaltyGiven = PenaltyModule.GivePenalty(eventPenaltyType, eventPenalizedPlayer, eventReceivingPlayerSteamId);
+                            Logging.Log($"Penalty {eventPenaltyType} for {value} requested by another mod. Given : {penaltyGiven}.", ServerConfig);
+                            break;
+
                         case Codebase.Constants.INSTANT_FACEOFF:
                             NextFaceoffSpot = (FaceoffSpot)ushort.Parse(value);
                             DoFaceoff("", "", 0, 0, false);

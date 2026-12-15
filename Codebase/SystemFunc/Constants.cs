@@ -130,7 +130,21 @@
         /// </summary>
         public const string INSTANT_FACEOFF = "instantfaceoff";
 
+        /// <summary>
+        /// Const string, data name for giving a penalty. Also used by other mods with the Ruleset named event (server-side) : the value is the penalized player's Steam Id.
+        /// </summary>
         public const string GIVE_PENALTY_DATANAME = "pen";
+
+        /// <summary>
+        /// Const string, data name for the penalty type (PenaltyType name, case insensitive, or its number) when another mod gives a penalty through the Ruleset named event.
+        /// </summary>
+        public const string PENALTY_TYPE_DATANAME = "pentype";
+
+        /// <summary>
+        /// Const string, data name for the optional Steam Id of the player who received the infraction when another mod gives a penalty through the Ruleset named event.
+        /// </summary>
+        public const string PENALTY_RECEIVING_PLAYER_DATANAME = "penreceiver";
+
         public const string REMOVE_PENALTY_DATANAME = "removepen";
         public const string PENALIZED_PLAYER_PENDING_DATANAME = "penplayerpending";
         public const string PENALIZED_PLAYERS_DATANAME = "penplayers";
