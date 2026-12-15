@@ -28,7 +28,7 @@ namespace oomtm450PuckMod_Ruleset {
         /// <summary>
         /// Const string, version of the mod.
         /// </summary>
-        private static readonly string MOD_VERSION = "1.2.0DEV6";
+        private static readonly string MOD_VERSION = "1.2.0DEV7";
 
         /// <summary>
         /// ReadOnlyCollection of string, last released versions of the mod.
@@ -57,6 +57,7 @@ namespace oomtm450PuckMod_Ruleset {
             "1.2.0DEV3",
             "1.2.0DEV4",
             "1.2.0DEV5",
+            "1.2.0DEV6",
         });
 
         /// <summary>
