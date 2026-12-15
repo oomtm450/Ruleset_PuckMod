@@ -63,7 +63,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Int, font size for the penalty label UI. (Penalty timers)
         /// </summary>
-        public int PenaltyLabelUIFontSize { get; set; } = 18;
+        public int PenaltyLabelUIFontSize { get; set; } = 20;
 
         /// <summary>
         /// Bool, true if the label saying what the call is has to be shown under the 2D refs.
@@ -73,7 +73,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Int, font size for the label under the 2D refs.
         /// </summary>
-        public int RefSignalLabelFontSize { get; set; } = 24;
+        public int RefSignalLabelFontSize { get; set; } = 20;
 
         /// <summary>
         /// Function that serialize the ClientConfig object.
