@@ -1757,6 +1757,55 @@ namespace oomtm450PuckMod_Ruleset {
 
                             return false;
                         }
+                        else if (content.StartsWith(@"/reflabelfontsize")) {
+                            content = content.Replace(@"/reflabelfontsize", "").Trim();
+
+                            if (string.IsNullOrEmpty(content))
+                                SystemFunc.AddClientChatMessage($"Ref signal label font size is currently at {ClientConfig.RefSignalLabelFontSize.ToString(CultureInfo.InvariantCulture)}");
+                            else {
+                                if (int.TryParse(content, out int fontSize)) {
+                                    if (fontSize > 300)
+                                        fontSize = 300;
+                                    else if (fontSize < 0)
+                                        fontSize = 0;
+
+                                    ClientConfig.RefSignalLabelFontSize = fontSize;
+                                    ClientConfig.Save();
+
+                                    _refSignalsBlueTeam?.ApplyLabelSettings();
+                                    _refSignalsRedTeam?.ApplyLabelSettings();
+
+                                    SystemFunc.AddClientChatMessage($"Adjusted ref signal label font size to {fontSize.ToString(CultureInfo.InvariantCulture)}");
+                                }
+                            }
+
+                            return false;
+                        }
+                        else if (content.StartsWith(@"/reflabel")) {
+                            content = content.Replace(@"/reflabels", "").Replace(@"/reflabel", "").Trim();
+
+                            if (string.IsNullOrEmpty(content))
+                                SystemFunc.AddClientChatMessage($"Ref signal label is currently {(ClientConfig.RefSignalLabel ? "enabled" : "disabled")}.");
+                            else {
+                                bool refSignalLabel;
+                                if (content == "true" || content == "1")
+                                    refSignalLabel = true;
+                                else if (content == "false" || content == "0")
+                                    refSignalLabel = false;
+                                else
+                                    return true;
+
+                                ClientConfig.RefSignalLabel = refSignalLabel;
+                                ClientConfig.Save();
+
+                                _refSignalsBlueTeam?.ApplyLabelSettings();
+                                _refSignalsRedTeam?.ApplyLabelSettings();
+
+                                SystemFunc.AddClientChatMessage($"{(refSignalLabel ? "Enabled" : "Disabled")} ref signal label.");
+                            }
+
+                            return false;
+                        }
                         else if (content.StartsWith(@"/penlabelfontsize")) {
                             content = content.Replace(@"/penlabelfontsize", "").Trim();
 
@@ -2018,7 +2067,7 @@ namespace oomtm450PuckMod_Ruleset {
                         content = content.ToLowerInvariant();
 
                         if (content == @"/help")
-                            SystemFunc.AddClientChatMessage("Ruleset commands:\n<b>/penlabelfontsize</b> - Change font size of the penalty timers. (0-300)\n<b>/refsounds</b> - Enable or disable the sounds of refs (true-false)\n<b>/refvol</b> - Change the volume of refs (0.0-2.0)\n<b>/refscale</b> - Change the scale of the 2D refs images (0.0-2.0)\n<b>/voteref</b> - Vote to become ref\n<b>/voteremoveref</b> - Vote to remove a ref (Number, Name, SteamId or nothing if you are ref and want to remove yourself)\n<b>REF UI</b> - F7 to open\n");
+                            SystemFunc.AddClientChatMessage("Ruleset commands:\n<b>/penlabelfontsize</b> - Change font size of the penalty timers. (0-300)\n<b>/refsounds</b> - Enable or disable the sounds of refs (true-false)\n<b>/refvol</b> - Change the volume of refs (0.0-2.0)\n<b>/refscale</b> - Change the scale of the 2D refs images (0.0-2.0)\n<b>/reflabel</b> - Enable or disable the label under the 2D refs (true-false)\n<b>/reflabelfontsize</b> - Change font size of the label under the 2D refs. (0-300)\n<b>/voteref</b> - Vote to become ref\n<b>/voteremoveref</b> - Vote to remove a ref (Number, Name, SteamId or nothing if you are ref and want to remove yourself)\n<b>REF UI</b> - F7 to open\n");
                     }
                 }
                 catch (Exception ex) {

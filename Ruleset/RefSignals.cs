@@ -49,7 +49,6 @@ namespace oomtm450PuckMod_Ruleset {
         private const string LABELS_SEPARATOR = ", ";
 
         private const float IMAGE_SIZE = 300f;
-        private const float LABEL_FONT_SIZE = 24f;
         private const float LABEL_MARGIN = 4f;
 
         /// <summary>
@@ -196,7 +195,7 @@ namespace oomtm450PuckMod_Ruleset {
                 catch { }
 
                 if (font == null)
-                    font = Font.CreateDynamicFontFromOSFont("Arial", (int)LABEL_FONT_SIZE);
+                    font = Font.CreateDynamicFontFromOSFont("Arial", Ruleset.ClientConfig.RefSignalLabelFontSize);
 
                 GameObject labelGameObject = new GameObject($"RefSignals_{team}Team_Label");
                 DontDestroyOnLoad(labelGameObject);
@@ -238,7 +237,7 @@ namespace oomtm450PuckMod_Ruleset {
         }
 
         /// <summary>
-        /// Method that places the label right under the images and sizes it with the scale of the 2D refs.
+        /// Method that places the label right under the images, following the scale of the 2D refs, and sets its font size from the client config.
         /// </summary>
         /// <param name="scale">Float, scale of the 2D refs.</param>
         private void SetLabelLayout(float scale) {
@@ -250,9 +249,18 @@ namespace oomtm450PuckMod_Ruleset {
             float width = Mathf.Max(Mathf.Min(IMAGE_SIZE, (distanceFromSide - LABEL_MARGIN) * 2f), 0f);
 
             RectTransform rectTransform = _label.GetComponent<RectTransform>();
-            rectTransform.sizeDelta = new Vector2(width, LABEL_FONT_SIZE * 2f);
+            int fontSize = Mathf.Max(Ruleset.ClientConfig.RefSignalLabelFontSize, 0);
+            rectTransform.sizeDelta = new Vector2(width, fontSize * 2f);
             rectTransform.anchoredPosition = new Vector2(0f, -((IMAGE_SIZE * scale / 2f) + LABEL_MARGIN));
-            _label.fontSize = Mathf.Max(Mathf.RoundToInt(LABEL_FONT_SIZE * scale), 0);
+            _label.fontSize = fontSize;
+        }
+
+        /// <summary>
+        /// Method that applies the label settings of the client config (enabled or not and font size) to the label.
+        /// </summary>
+        internal void ApplyLabelSettings() {
+            SetLabelLayout(Ruleset.ClientConfig.TwoDRefsScale);
+            RefreshLabel();
         }
 
         /// <summary>
@@ -264,7 +272,7 @@ namespace oomtm450PuckMod_Ruleset {
 
             string text = GetLabelsText(_activeLabels.Select(x => x.Value));
             _label.text = text;
-            _label.enabled = text.Length != 0;
+            _label.enabled = text.Length != 0 && Ruleset.ClientConfig.RefSignalLabel;
         }
 
         /// <summary>
