@@ -583,6 +583,10 @@ namespace oomtm450PuckMod_Ruleset {
 
                         _puckZoneLastTouched = _puckZone;
 
+                        // Icing logic. With deferred icing, the race for the puck decides the icing before the touch does.
+                        if (DecideDeferredIcing(__instance))
+                            return;
+
                         PlayerTeam playerOtherTeam = TeamFunc.GetOtherTeam(playerBody.Player.Team);
                         if (IsIcing(playerOtherTeam)) {
                             WarnIcing(false, playerOtherTeam);
@@ -686,7 +690,7 @@ namespace oomtm450PuckMod_Ruleset {
                     }
 
                     // Icing logic.
-                    IcingLogicOnStickTouch(stick.Player);
+                    IcingLogicOnStickTouch(stick.Player, __instance);
                 }
                 catch (Exception ex) {
                     Logging.LogError($"Error in {nameof(Puck_OnCollisionEnter_Patch)} Postfix().\n{ex}", ServerConfig);
@@ -816,7 +820,7 @@ namespace oomtm450PuckMod_Ruleset {
                     }
 
                     // Icing logic.
-                    IcingLogicOnStickTouch(stick.Player);
+                    IcingLogicOnStickTouch(stick.Player, __instance);
                 }
                 catch (Exception ex) {
                     Logging.LogError($"Error in {nameof(Puck_OnCollisionStay_Patch)} Postfix().\n{ex}", ServerConfig);
@@ -2319,41 +2323,9 @@ namespace oomtm450PuckMod_Ruleset {
                         else // Is not offside.
                             _isOffside[playerSteamId] = new OffsideObject(player.Team, false);
 
-                        // Deferred icing logic.
-                        if (ServerConfig.Icing.Deferred && !Codebase.PlayerFunc.IsGoalie(player)) {
-                            bool isPlayerBehindBlueTeamHashmarks = false, isPlayerBehindRedTeamHashmarks = false, considerForIcing = false;
-                            if (ZoneFunc.IsBehindHashmarks(otherTeam, player.PlayerBody.transform.position, Codebase.Constants.PLAYER_RADIUS)) {
-                                if (otherTeam == PlayerTeam.Blue)
-                                    isPlayerBehindBlueTeamHashmarks = true;
-                                else
-                                    isPlayerBehindRedTeamHashmarks = true;
-
-                                if (IsIcing(player.Team) /*&& AreBothNegativeOrPositive(player.PlayerBody.transform.position.x, puck.Rigidbody.transform.position.x)*/) {
-                                    considerForIcing = true;
-                                    NextFaceoffSpot = Faceoff.GetNextFaceoffPosition(player.Team, Rule.Icing, _puckLastStateBeforeCall[Rule.Icing]);
-                                }
-                            }
-                            else if (ZoneFunc.IsBehindHashmarks(player.Team, player.PlayerBody.transform.position, Codebase.Constants.PLAYER_RADIUS)) {
-                                if (player.Team == PlayerTeam.Blue)
-                                    isPlayerBehindBlueTeamHashmarks = true;
-                                else
-                                    isPlayerBehindRedTeamHashmarks = true;
-
-                                if (IsIcing(otherTeam) /*&& AreBothNegativeOrPositive(player.PlayerBody.transform.position.x, puck.Rigidbody.transform.position.x)*/) {
-                                    considerForIcing = true;
-                                    NextFaceoffSpot = Faceoff.GetNextFaceoffPosition(otherTeam, Rule.Icing, _puckLastStateBeforeCall[Rule.Icing]);
-                                }
-                            }
-
-                            _dictPlayersPositionsForIcing.Add(new PlayerIcing {
-                                Team = player.Team,
-                                X = player.PlayerBody.transform.position.x,
-                                Z = player.PlayerBody.transform.position.z,
-                                IsBehindBlueTeamHashmarks = isPlayerBehindBlueTeamHashmarks,
-                                IsBehindRedTeamHashmarks = isPlayerBehindRedTeamHashmarks,
-                                ConsiderForIcing = considerForIcing,
-                            });
-                        }
+                        // Icing logic. The positions of the skaters are part of the icing detection, so they are kept for touch and deferred icing.
+                        if (!Codebase.PlayerFunc.IsGoalie(player))
+                            _dictPlayersPositionsForIcing.Add(GetPlayerPositionForIcing(player));
                     }
 
                     // Remove offside if the other team entered their zone with the puck.
@@ -2369,68 +2341,6 @@ namespace oomtm450PuckMod_Ruleset {
                             }
                         }
                     }
-
-                    PlayerTeam puckTeamZone;
-                    if (puck.Rigidbody.transform.position.z > 0)
-                        puckTeamZone = PlayerTeam.Blue;
-                    else
-                        puckTeamZone = PlayerTeam.Red;
-
-                    // Deferred icing logic.
-                    List<PlayerIcing> dictPlayersPositionsForIcing = new List<PlayerIcing>(_dictPlayersPositionsForIcing);
-                    if (dictPlayersPositionsForIcing.Any(x => x.ConsiderForIcing)) {
-                        PlayerTeam closestPlayerToPuckTeam = PlayerTeam.None;
-
-                        if (puckTeamZone == PlayerTeam.Blue)
-                            dictPlayersPositionsForIcing = dictPlayersPositionsForIcing.Where(x => x.Z > ZoneFunc.ICE_Z_POSITIONS[IceElement.CenterLine].End).ToList();
-                        else
-                            dictPlayersPositionsForIcing = dictPlayersPositionsForIcing.Where(x => x.Z < ZoneFunc.ICE_Z_POSITIONS[IceElement.CenterLine].Start).ToList();
-
-                        float puckXCoordinate = puck.Rigidbody.transform.position.x;
-                        float puckZCoordinate = puck.Rigidbody.transform.position.z;
-
-                        float blueTeamPlayerDistanceToPuck = float.MaxValue;
-
-                        float redTeamPlayerDistanceToPuck = float.MaxValue;
-
-                        foreach (PlayerIcing player in dictPlayersPositionsForIcing) {
-                            if (player.Team == PlayerTeam.Blue) {
-                                float _blueTeamPlayerDistanceToPuck = SystemFunc.GetDistance(puckXCoordinate, puckZCoordinate, player.X, player.Z);
-                                if (_blueTeamPlayerDistanceToPuck < blueTeamPlayerDistanceToPuck)
-                                    blueTeamPlayerDistanceToPuck = _blueTeamPlayerDistanceToPuck;
-                            }
-                            else {
-                                float _redTeamPlayerDistanceToPuck = SystemFunc.GetDistance(puckXCoordinate, puckZCoordinate, player.X, player.Z);
-                                if (_redTeamPlayerDistanceToPuck < redTeamPlayerDistanceToPuck)
-                                    redTeamPlayerDistanceToPuck = _redTeamPlayerDistanceToPuck;
-                            }
-                        }
-
-                        if (blueTeamPlayerDistanceToPuck < redTeamPlayerDistanceToPuck)
-                            closestPlayerToPuckTeam = PlayerTeam.Blue;
-                        else if (redTeamPlayerDistanceToPuck < blueTeamPlayerDistanceToPuck)
-                            closestPlayerToPuckTeam = PlayerTeam.Red;
-
-                        if (closestPlayerToPuckTeam != PlayerTeam.None) {
-                            if (IsIcing(closestPlayerToPuckTeam)) {
-                                icingHasToBeWarned[closestPlayerToPuckTeam] = false;
-                                ResetIcings(true);
-                            }
-                            else {
-                                PlayerTeam closestPlayerToEndBoardOtherTeam = TeamFunc.GetOtherTeam(closestPlayerToPuckTeam);
-                                if (IsIcing(closestPlayerToEndBoardOtherTeam))
-                                    CallIcing(closestPlayerToEndBoardOtherTeam);
-                            }
-                        }
-                        else {
-                            if (IsIcing(PlayerTeam.Blue))
-                                CallIcing(PlayerTeam.Blue);
-                            else if (IsIcing(PlayerTeam.Red))
-                                CallIcing(PlayerTeam.Red);
-                            else
-                                ResetIcings();
-                        }
-                    }
                 }
                 catch (Exception ex) {
                     Logging.LogError($"Error in {nameof(PhysicsManager_Update_Patch)} Postfix() 4.\n{ex}", ServerConfig);
@@ -2440,6 +2350,10 @@ namespace oomtm450PuckMod_Ruleset {
                     // Icing logic.
                     ServerManager_Update_IcingLogic(PlayerTeam.Blue, puck, icingHasToBeWarned);
                     ServerManager_Update_IcingLogic(PlayerTeam.Red, puck, icingHasToBeWarned);
+
+                    // Deferred icing logic. It runs after the icings have been updated, so an icing is decided on the same frame it becomes active
+                    // if the race for the puck is already over. That way, a touch on the next frame cannot decide it before the deferred icing logic does.
+                    DecideDeferredIcing(puck, icingHasToBeWarned);
                 }
                 catch (Exception ex) {
                     Logging.LogError($"Error in {nameof(PhysicsManager_Update_Patch)} Postfix() 5.\n{ex}", ServerConfig);
@@ -3208,9 +3122,15 @@ namespace oomtm450PuckMod_Ruleset {
         /// Method that applies the icing logic when a stick touches the puck.
         /// Runs for every type of touch (tip, possession or normal touch) : a defending skater calls an active icing, a defending goalie waives it,
         /// the icing team cancels it, then the icings are reset.
+        /// With deferred icing, the race for the puck decides an active icing before the touch does, with the same logic as the physics update.
+        /// The touch only decides the icing if the race cannot be decided (no skater behind the hashmarks).
         /// </summary>
         /// <param name="player">Player, owner of the stick that touched the puck.</param>
-        private static void IcingLogicOnStickTouch(Player player) {
+        /// <param name="puck">Puck, puck that was touched.</param>
+        private static void IcingLogicOnStickTouch(Player player, Puck puck) {
+            if (DecideDeferredIcing(puck))
+                return;
+
             PlayerTeam otherTeam = TeamFunc.GetOtherTeam(player.Team);
             if (IsIcing(otherTeam)) {
                 if (!Codebase.PlayerFunc.IsGoalie(player)) {
@@ -3228,6 +3148,120 @@ namespace oomtm450PuckMod_Ruleset {
             }
             else
                 ResetIcings();
+        }
+
+        /// <summary>
+        /// Function that returns the position of a skater on the ice for the icing logic.
+        /// </summary>
+        /// <param name="player">Player, skater to get the position of.</param>
+        /// <returns>PlayerIcing, position of the skater for the icing logic.</returns>
+        private static PlayerIcing GetPlayerPositionForIcing(Player player) {
+            Vector3 position = player.PlayerBody.transform.position;
+
+            return new PlayerIcing {
+                Team = player.Team,
+                X = position.x,
+                Z = position.z,
+                IsBehindBlueTeamHashmarks = ZoneFunc.IsBehindHashmarks(PlayerTeam.Blue, position, Codebase.Constants.PLAYER_RADIUS),
+                IsBehindRedTeamHashmarks = ZoneFunc.IsBehindHashmarks(PlayerTeam.Red, position, Codebase.Constants.PLAYER_RADIUS),
+            };
+        }
+
+        /// <summary>
+        /// Function that decides an active icing with the deferred icing logic (race for the puck), if deferred icing is on and the race can be decided.
+        /// This is the only place where the race is decided. The physics update and the touches on the puck all use it, so they cannot decide the same icing differently.
+        /// The race is decided when a skater, from any team, is behind the hashmarks of the team defending against the icing.
+        /// The team of the skater closest to the puck, in the half of the ice where the puck is, wins the race :
+        /// if it is the icing team, the icing is called off. If not, the icing is called.
+        /// </summary>
+        /// <param name="puck">Puck, puck that was iced.</param>
+        /// <param name="icingHasToBeWarned">Dictionary of PlayerTeam and nullable bool, icing warnings waiting to be sent at the end of the physics update. Null if not called from the physics update.</param>
+        /// <returns>Bool, true if the icing has been decided (called or called off).</returns>
+        private static bool DecideDeferredIcing(Puck puck, Dictionary<PlayerTeam, bool?> icingHasToBeWarned = null) {
+            if (!ServerConfig.Icing.Deferred || !puck || !puck.Rigidbody)
+                return false;
+
+            bool isBlueTeamIcing = IsIcing(PlayerTeam.Blue);
+            bool isRedTeamIcing = IsIcing(PlayerTeam.Red);
+            if (!isBlueTeamIcing && !isRedTeamIcing)
+                return false;
+
+            // Use the current positions of the skaters, so the result does not depend on when this is called during a frame.
+            List<PlayerIcing> playersPositions = new List<PlayerIcing>();
+            foreach (Player player in PlayerRegistry.GetPlayers()) {
+                if (Codebase.PlayerFunc.IsPlayerPlaying(player) && player.PlayerBody && !Codebase.PlayerFunc.IsGoalie(player))
+                    playersPositions.Add(GetPlayerPositionForIcing(player));
+            }
+
+            // The race is not decided as long as no skater is behind the hashmarks of the team defending against the icing.
+            if (!playersPositions.Any(x => (isBlueTeamIcing && x.IsBehindRedTeamHashmarks) || (isRedTeamIcing && x.IsBehindBlueTeamHashmarks)))
+                return false;
+
+            float puckXCoordinate = puck.Rigidbody.transform.position.x;
+            float puckZCoordinate = puck.Rigidbody.transform.position.z;
+
+            // Only the skaters in the half of the ice where the puck is are part of the race.
+            if (puckZCoordinate > 0)
+                playersPositions = playersPositions.Where(x => x.Z > ZoneFunc.ICE_Z_POSITIONS[IceElement.CenterLine].End).ToList();
+            else
+                playersPositions = playersPositions.Where(x => x.Z < ZoneFunc.ICE_Z_POSITIONS[IceElement.CenterLine].Start).ToList();
+
+            float blueTeamPlayerDistanceToPuck = float.MaxValue;
+            float redTeamPlayerDistanceToPuck = float.MaxValue;
+
+            foreach (PlayerIcing player in playersPositions) {
+                float playerDistanceToPuck = SystemFunc.GetDistance(puckXCoordinate, puckZCoordinate, player.X, player.Z);
+                if (player.Team == PlayerTeam.Blue) {
+                    if (playerDistanceToPuck < blueTeamPlayerDistanceToPuck)
+                        blueTeamPlayerDistanceToPuck = playerDistanceToPuck;
+                }
+                else if (playerDistanceToPuck < redTeamPlayerDistanceToPuck)
+                    redTeamPlayerDistanceToPuck = playerDistanceToPuck;
+            }
+
+            PlayerTeam closestPlayerToPuckTeam = PlayerTeam.None;
+            if (blueTeamPlayerDistanceToPuck < redTeamPlayerDistanceToPuck)
+                closestPlayerToPuckTeam = PlayerTeam.Blue;
+            else if (redTeamPlayerDistanceToPuck < blueTeamPlayerDistanceToPuck)
+                closestPlayerToPuckTeam = PlayerTeam.Red;
+
+            if (closestPlayerToPuckTeam != PlayerTeam.None && IsIcing(closestPlayerToPuckTeam)) {
+                // The icing team wins the race, the icing is called off.
+                WarnNewIcing(closestPlayerToPuckTeam, icingHasToBeWarned);
+                WarnIcing(false, closestPlayerToPuckTeam);
+                ResetIcings(true);
+            }
+            else {
+                // The defending team wins the race or no one does, the icing is called.
+                PlayerTeam icingTeam;
+                if (closestPlayerToPuckTeam != PlayerTeam.None)
+                    icingTeam = TeamFunc.GetOtherTeam(closestPlayerToPuckTeam);
+                else if (isBlueTeamIcing)
+                    icingTeam = PlayerTeam.Blue;
+                else
+                    icingTeam = PlayerTeam.Red;
+
+                WarnNewIcing(icingTeam, icingHasToBeWarned);
+                CallIcing(icingTeam);
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Method that sends the warning of an icing that became active during the current physics update, if it has not been sent yet.
+        /// Used when the icing is called or called off on the same frame, so the warning is still sent before the call.
+        /// </summary>
+        /// <param name="team">PlayerTeam, team of the icing.</param>
+        /// <param name="icingHasToBeWarned">Dictionary of PlayerTeam and nullable bool, icing warnings waiting to be sent at the end of the physics update. Null if not called from the physics update.</param>
+        private static void WarnNewIcing(PlayerTeam team, Dictionary<PlayerTeam, bool?> icingHasToBeWarned) {
+            if (icingHasToBeWarned == null)
+                return;
+
+            if (icingHasToBeWarned[team] == true)
+                WarnIcing(true, team);
+
+            icingHasToBeWarned[team] = null;
         }
 
         private static void ResetIcingCallback(object stateInfo) {
@@ -6214,8 +6248,6 @@ namespace oomtm450PuckMod_Ruleset {
         internal bool IsBehindRedTeamHashmarks { get; set; }
 
         internal bool IsBehindHashmarks => IsBehindBlueTeamHashmarks || IsBehindRedTeamHashmarks;
-
-        internal bool ConsiderForIcing { get; set; }
     }
 
     internal class PlayerSprint {
