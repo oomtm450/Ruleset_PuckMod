@@ -561,6 +561,7 @@ namespace oomtm450PuckMod_Ruleset {
             Logging.Log(message, Ruleset.ServerConfig);
 
             // TODO : Get actual ref signal.
+            Ruleset.DataToSendToAll.Add(new List<string> { RefSignals.GetSignalLabelConstant(penalizedPlayer.Team), RefSignals.FormatSignalLabel(RefSignals.HIGHSTICK_LINESMAN, penaltyType.GetDescription("ToString")), Constants.FROM_SERVER_TO_CLIENT, });
             Ruleset.DataToSendToAll.Add(new List<string> { RefSignals.GetSignalConstant(true, penalizedPlayer.Team), RefSignals.HIGHSTICK_LINESMAN, Constants.FROM_SERVER_TO_CLIENT, });
             Ruleset.DataToSendToAll.Add(new List<string> { Codebase.Constants.PENALIZED_PLAYER_PENDING_DATANAME, penalizedPlayerSteamId, Constants.FROM_SERVER_TO_CLIENT, });
             ModEvents.TriggerEvent(Codebase.Constants.RULESET_MOD_NAME, new Dictionary<string, object> {

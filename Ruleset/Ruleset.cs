@@ -69,6 +69,8 @@ namespace oomtm450PuckMod_Ruleset {
             RefSignals.STOP_SIGNAL_BLUE,
             RefSignals.STOP_SIGNAL_RED,
             RefSignals.STOP_SIGNAL,
+            RefSignals.SIGNAL_LABEL_BLUE,
+            RefSignals.SIGNAL_LABEL_RED,
             "dive",
             "duration",
             Codebase.Constants.PENALTIES_PAUSED_DATANAME,
@@ -3419,7 +3421,7 @@ namespace oomtm450PuckMod_Ruleset {
         }
 
         internal static void DoFaceoff(string dataName = "", string dataStr = "", int millisecondsPauseMin = 3200, int millisecondsPauseMax = 5600, bool clearViolations = true,
-            bool setRemainingPeriodTick = true, bool startOfPowerplay = false, bool playMusic = true) {
+            bool setRemainingPeriodTick = true, bool startOfPowerplay = false, bool playMusic = true, string signalLabel = "") {
             if (Paused)
                 return;
 
@@ -3434,6 +3436,10 @@ namespace oomtm450PuckMod_Ruleset {
 
             if (!string.IsNullOrEmpty(dataName) && !string.IsNullOrEmpty(dataStr)) {
                 NetworkCommunication.SendDataToAll(RefSignals.STOP_SIGNAL, RefSignals.ALL, Constants.FROM_SERVER_TO_CLIENT, ServerConfig);
+                if (!string.IsNullOrEmpty(signalLabel)) {
+                    NetworkCommunication.SendDataToAll(RefSignals.GetSignalLabelConstant(dataName == RefSignals.SHOW_SIGNAL_BLUE ? PlayerTeam.Blue : PlayerTeam.Red),
+                        RefSignals.FormatSignalLabel(dataStr, signalLabel), Constants.FROM_SERVER_TO_CLIENT, ServerConfig);
+                }
                 NetworkCommunication.SendDataToAll(dataName, dataStr, Constants.FROM_SERVER_TO_CLIENT, ServerConfig);
             }
 
@@ -4375,6 +4381,14 @@ namespace oomtm450PuckMod_Ruleset {
                         StopRedRefSignals(dataStr);
                         if (ClientConfig.RefereeSounds)
                             PlayRefSoundCancelled(dataStr, PlayerTeam.Red);
+                        break;
+
+                    case RefSignals.SIGNAL_LABEL_BLUE: // CLIENT-SIDE : Label of a blue team ref signal that is about to be shown in the UI.
+                        AddRefSignalLabel(_refSignalsBlueTeam, dataStr, RefSignals.BLUE);
+                        break;
+
+                    case RefSignals.SIGNAL_LABEL_RED: // CLIENT-SIDE : Label of a red team ref signal that is about to be shown in the UI.
+                        AddRefSignalLabel(_refSignalsRedTeam, dataStr, RefSignals.RED);
                         break;
 
                     case RefSignals.STOP_SIGNAL: // CLIENT-SIDE : Hide all ref signals in the UI.
@@ -5561,7 +5575,7 @@ namespace oomtm450PuckMod_Ruleset {
                 NextFaceoffSpot = Faceoff.GetNextFaceoffPosition(team, Rule.GoalieInt, _puckLastStateBeforeCall[Rule.GoalieInt]);
                 SendChat(Rule.GoalieInt, team, true, false, referee);
                 _lastStoppageReason = Rule.GoalieInt;
-                DoFaceoff(RefSignals.GetSignalConstant(true, team), RefSignals.INTERFERENCE_REF);
+                DoFaceoff(RefSignals.GetSignalConstant(true, team), RefSignals.INTERFERENCE_REF, signalLabel: PenaltyType.GoalieInterference.GetDescription("ToString"));
             }
         }
 
@@ -5646,6 +5660,21 @@ namespace oomtm450PuckMod_Ruleset {
                 DoFaceoff(millisecondsPauseMin: 7250, millisecondsPauseMax: 9250, startOfPowerplay: startOfPowerplay);
             else
                 DoFaceoff(startOfPowerplay: startOfPowerplay);
+        }
+
+        private static void AddRefSignalLabel(RefSignals refSignals, string dataStr, string teamSuffix) {
+            if (refSignals == null || refSignals.Errors.Count != 0 || string.IsNullOrEmpty(dataStr))
+                return;
+
+            int separatorIndex = dataStr.IndexOf(RefSignals.SIGNAL_LABEL_SEPARATOR);
+            if (separatorIndex <= 0)
+                return;
+
+            string signal = dataStr.Substring(0, separatorIndex);
+            if (ClientConfig.TeamColor2DRefs)
+                signal += "_" + teamSuffix;
+
+            refSignals.AddSignalLabel(signal, dataStr.Substring(separatorIndex + 1));
         }
 
         private static void StopBlueRefSignals(string dataStr) {
