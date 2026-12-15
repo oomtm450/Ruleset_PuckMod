@@ -92,6 +92,11 @@ namespace oomtm450PuckMod_Ruleset {
         private const int ICING_PENDING_AUDIO_COUNT = 12;
         private const int ICING_CANCELLED_AUDIO_COUNT = 18;
 
+        /// <summary>
+        /// Const int, max number of milliseconds between two checks for an avoided puck (icing) before the time skaters spent near the puck is dropped.
+        /// </summary>
+        private const int AVOIDED_PUCK_MAX_CHECK_GAP_MILLISECONDS = 250;
+
         internal const string REF_UI_DEFAULT_KEY = "F7";
 
         private static Dictionary<PlayerTeam, Dictionary<string, Quaternion>> POSITION_ROTATION_ON_FACEOFF = null;
@@ -2368,7 +2373,10 @@ namespace oomtm450PuckMod_Ruleset {
                 }
 
                 try {
-                    // Icing logic.
+                    // Icing logic. An icing is waved off first if the defending team is avoiding the puck, so it is never called or made active on that frame.
+                    WaveOffAvoidedIcing(PlayerTeam.Blue, puck);
+                    WaveOffAvoidedIcing(PlayerTeam.Red, puck);
+
                     ServerManager_Update_IcingLogic(PlayerTeam.Blue, puck, icingHasToBeWarned);
                     ServerManager_Update_IcingLogic(PlayerTeam.Red, puck, icingHasToBeWarned);
 
@@ -3277,6 +3285,82 @@ namespace oomtm450PuckMod_Ruleset {
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Method that waves off the icing of a team if a skater of the defending team is avoiding the puck on purpose.
+        /// The puck is avoided when the same defending skater stays close enough to touch it, without touching it, for long enough (see IcingConfig).
+        /// Only the time where the puck is slow and low enough to be touched counts.
+        /// It applies as soon as an icing is possible (puck on its way down the ice) and while it is active, so the icing never becomes active or gets called.
+        /// Any touch on the puck resets the icings, so the time only adds up while the puck is not being touched.
+        /// It runs in the physics update before the touch and deferred icing logic, so both types of icing are waved off the same way.
+        /// </summary>
+        /// <param name="team">PlayerTeam, team of the icing.</param>
+        /// <param name="puck">Puck, puck that was iced.</param>
+        private static void WaveOffAvoidedIcing(PlayerTeam team, Puck puck) {
+            IcingObject icingObj = _isIcingPossible[team];
+
+            if (!ServerConfig.Icing.AvoidedPuckWaveOff || icingObj.Watch == null || !IsIcingEnabled(team) || !puck || !puck.Rigidbody)
+                return;
+
+            // An icing that is not active and has run out of time cannot become active anymore, so there is nothing to wave off.
+            if (!_isIcingActive[team] && icingObj.Watch.ElapsedMilliseconds >= (ServerConfig.Icing.MaxPossibleTime[icingObj.PuckZone] * _arenaScaleZ) * icingObj.Delta)
+                return;
+
+            Dictionary<string, Stopwatch> puckInReachWatches = icingObj.PuckInReachWatches;
+
+            // If this did not run for a while (game paused, etc.), the time that passed must not count as time spent avoiding the puck.
+            if (icingObj.LastPuckInReachCheckWatch.ElapsedMilliseconds > AVOIDED_PUCK_MAX_CHECK_GAP_MILLISECONDS)
+                puckInReachWatches.Clear();
+            icingObj.LastPuckInReachCheckWatch.Restart();
+
+            Vector3 puckPosition = puck.Rigidbody.transform.position;
+            PlayerTeam defendingTeam = TeamFunc.GetOtherTeam(team);
+            List<string> playersInReachSteamId = new List<string>();
+            string avoidingPlayerSteamId = null;
+            long avoidingTime = 0;
+
+            // A puck that is too high or too fast cannot be touched easily, so no one is avoiding it.
+            if (puckPosition.y < ServerConfig.Icing.AvoidedPuckMaxHeight + ArenaOffsetY && puck.Speed <= ServerConfig.Icing.AvoidedPuckMaxSpeed) {
+                foreach (Player player in PlayerRegistry.GetPlayers()) {
+                    if (!Codebase.PlayerFunc.IsPlayerPlaying(player) || !player.PlayerBody || player.Team != defendingTeam || Codebase.PlayerFunc.IsGoalie(player))
+                        continue;
+
+                    Vector3 playerPosition = player.PlayerBody.transform.position;
+                    if (SystemFunc.GetDistance(puckPosition.x, puckPosition.z, playerPosition.x, playerPosition.z) > ServerConfig.Icing.AvoidedPuckMaxDistance)
+                        continue;
+
+                    string playerSteamId = player.SteamId.ToString();
+                    playersInReachSteamId.Add(playerSteamId);
+
+                    if (!puckInReachWatches.TryGetValue(playerSteamId, out Stopwatch puckInReachWatch)) {
+                        puckInReachWatch = new Stopwatch();
+                        puckInReachWatch.Start();
+                        puckInReachWatches.Add(playerSteamId, puckInReachWatch);
+                    }
+
+                    if (puckInReachWatch.ElapsedMilliseconds >= ServerConfig.Icing.AvoidedPuckMaxTime && puckInReachWatch.ElapsedMilliseconds >= avoidingTime) {
+                        avoidingPlayerSteamId = playerSteamId;
+                        avoidingTime = puckInReachWatch.ElapsedMilliseconds;
+                    }
+                }
+            }
+
+            // The time has to be spent near the puck in one go, so a skater that is not close enough anymore starts over.
+            foreach (string playerSteamId in new List<string>(puckInReachWatches.Keys)) {
+                if (!playersInReachSteamId.Contains(playerSteamId))
+                    puckInReachWatches.Remove(playerSteamId);
+            }
+
+            if (avoidingPlayerSteamId == null)
+                return;
+
+            bool wasActive = _isIcingActive[team];
+            Logging.Log($"Icing {team} team waved off ({(wasActive ? "active" : "not active yet")}), player {avoidingPlayerSteamId} avoided the puck for {avoidingTime} ms.", ServerConfig);
+
+            if (wasActive)
+                WarnIcing(false, team);
+            ResetIcing(team, true);
         }
 
         /// <summary>
@@ -6474,6 +6558,16 @@ namespace oomtm450PuckMod_Ruleset {
         internal int FrameCheck { get; set; } = 0;
 
         internal bool AnySkaterBehindHashmarks { get; set; } = false;
+
+        /// <summary>
+        /// Dictionary of string and Stopwatch, skaters of the defending team (Steam Id) that are close enough to touch the puck and since when. Used to wave off the icing if the puck is avoided.
+        /// </summary>
+        internal Dictionary<string, Stopwatch> PuckInReachWatches { get; } = new Dictionary<string, Stopwatch>();
+
+        /// <summary>
+        /// Stopwatch, time since PuckInReachWatches was last updated.
+        /// </summary>
+        internal Stopwatch LastPuckInReachCheckWatch { get; } = Stopwatch.StartNew();
 
         /// <summary>
         /// Zone, zone of the puck when it left the stick. Used for the time limit of the icing.
