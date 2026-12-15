@@ -917,7 +917,7 @@ namespace oomtm450PuckMod_Ruleset {
                     if (icingPossible) {
                         Stopwatch icingPossibleWatch = new Stopwatch();
                         icingPossibleWatch.Start();
-                        _isIcingPossible[stick.Player.Team] = new IcingObject(icingPossibleWatch, 1f / (__instance.Speed / ServerConfig.Icing.Delta), _dictPlayersPositionsForIcing.Any(x => stick.Player.Team == PlayerTeam.Red ? x.IsBehindBlueTeamHashmarks : x.IsBehindRedTeamHashmarks));
+                        _isIcingPossible[stick.Player.Team] = new IcingObject(icingPossibleWatch, 1f / (__instance.Speed / ServerConfig.Icing.Delta), _dictPlayersPositionsForIcing.Any(x => stick.Player.Team == PlayerTeam.Red ? x.IsBehindBlueTeamHashmarks : x.IsBehindRedTeamHashmarks), _puckZoneLastTouched);
                     }
                     else
                         _isIcingPossible[stick.Player.Team] = new IcingObject();
@@ -3591,7 +3591,9 @@ namespace oomtm450PuckMod_Ruleset {
             if (!checkPossibleTime)
                 return true;
             else {
-                float maxPossibleTime = (ServerConfig.Icing.MaxPossibleTime[_puckZoneLastTouched] * _arenaScaleZ) * icingObj.Delta;
+                // The time limit comes from the zone where the puck left the stick, kept in the icing itself.
+                // It must not follow the zone of the last touch : a touch behind the goal line would raise the limit and bring back an icing that had already run out of time.
+                float maxPossibleTime = (ServerConfig.Icing.MaxPossibleTime[icingObj.PuckZone] * _arenaScaleZ) * icingObj.Delta;
 
                 if (!icingObj.DeltaHasBeenChecked && ++icingObj.FrameCheck > ((float)Managers.Server.ServerConfig.tickRate)) {
                     icingObj.DeltaHasBeenChecked = true;
@@ -6423,12 +6425,18 @@ namespace oomtm450PuckMod_Ruleset {
 
         internal bool AnySkaterBehindHashmarks { get; set; } = false;
 
+        /// <summary>
+        /// Zone, zone of the puck when it left the stick. Used for the time limit of the icing.
+        /// </summary>
+        internal Codebase.Zone PuckZone { get; set; } = ZoneFunc.DEFAULT_ZONE;
+
         internal IcingObject() { }
 
-        internal IcingObject(Stopwatch watch, float delta, bool anySkaterBehindHashmarks) {
+        internal IcingObject(Stopwatch watch, float delta, bool anySkaterBehindHashmarks, Codebase.Zone puckZone) {
             Watch = watch;
             Delta = delta;
             AnySkaterBehindHashmarks = anySkaterBehindHashmarks;
+            PuckZone = puckZone;
         }
     }
 
