@@ -198,6 +198,24 @@ namespace oomtm450PuckMod_Ruleset {
         };
 
         /// <summary>
+        /// LockDictionary of PlayerTeam and DateTime, dictionary for teams of the time their icing became active. Used for the logs.
+        /// </summary>
+        private static readonly LockDictionary<PlayerTeam, DateTime> _icingActiveSince = new LockDictionary<PlayerTeam, DateTime> {
+            { PlayerTeam.Blue, DateTime.MinValue },
+            { PlayerTeam.Red, DateTime.MinValue },
+        };
+
+        /// <summary>
+        /// Int, number of times the deferred icing logic ran in the physics update without deciding, since an icing became active. Used for the logs.
+        /// </summary>
+        private static int _deferredIcingUndecidedCount = 0;
+
+        /// <summary>
+        /// String, reason why the deferred icing logic did not decide the last time it ran in the physics update. Used for the logs.
+        /// </summary>
+        private static string _deferredIcingUndecidedReason = "";
+
+        /// <summary>
         /// LockDictionary of PlayerTeam and bool, dictionary for teams if puck is behind hashmarks.
         /// </summary>
         private static readonly LockDictionary<PlayerTeam, bool> _isPuckBehindHashmarks = new LockDictionary<PlayerTeam, bool> {
@@ -3135,7 +3153,12 @@ namespace oomtm450PuckMod_Ruleset {
             PlayerTeam otherTeam = TeamFunc.GetOtherTeam(player.Team);
             if (IsIcing(otherTeam)) {
                 if (!Codebase.PlayerFunc.IsGoalie(player)) {
-                    Logging.Log($"Icing {otherTeam} team called by a touch (deferred icing {(ServerConfig.Icing.Deferred ? "on, no skater behind the hashmarks" : "off")}).", ServerConfig);
+                    // With deferred icing, a touch should rarely be what calls an icing, so the state is always logged to be able to tell why from the logs.
+                    if (ServerConfig.Icing.Deferred)
+                        Logging.Log($"Icing {otherTeam} team called by a touch while deferred icing is on. {GetIcingStateForLogs(otherTeam, puck)}", ServerConfig, true);
+                    else
+                        Logging.Log($"Icing {otherTeam} team called by a touch (deferred icing off).", ServerConfig);
+
                     CallIcing(otherTeam);
                     ResetIcings();
                 }
@@ -3180,13 +3203,15 @@ namespace oomtm450PuckMod_Ruleset {
         /// <param name="icingHasToBeWarned">Dictionary of PlayerTeam and nullable bool, icing warnings waiting to be sent at the end of the physics update. Null if not called from the physics update.</param>
         /// <returns>Bool, true if the icing has been decided (called or called off).</returns>
         private static bool DecideDeferredIcing(Puck puck, Dictionary<PlayerTeam, bool?> icingHasToBeWarned = null) {
+            bool isPhysicsUpdate = icingHasToBeWarned != null;
+
             if (!ServerConfig.Icing.Deferred || !puck || !puck.Rigidbody)
-                return false;
+                return DeferredIcingIsUndecided(isPhysicsUpdate, ServerConfig.Icing.Deferred ? "no puck" : "deferred icing off");
 
             bool isBlueTeamIcing = IsIcing(PlayerTeam.Blue);
             bool isRedTeamIcing = IsIcing(PlayerTeam.Red);
             if (!isBlueTeamIcing && !isRedTeamIcing)
-                return false;
+                return DeferredIcingIsUndecided(isPhysicsUpdate, "no active icing");
 
             // Use the current positions of the skaters, so the result does not depend on when this is called during a frame.
             List<PlayerIcing> playersPositions = new List<PlayerIcing>();
@@ -3197,7 +3222,7 @@ namespace oomtm450PuckMod_Ruleset {
 
             // The race is not decided as long as no skater is behind the hashmarks of the team defending against the icing.
             if (!playersPositions.Any(x => (isBlueTeamIcing && x.IsBehindRedTeamHashmarks) || (isRedTeamIcing && x.IsBehindBlueTeamHashmarks)))
-                return false;
+                return DeferredIcingIsUndecided(isPhysicsUpdate, "no skater behind the hashmarks");
 
             float puckXCoordinate = puck.Rigidbody.transform.position.x;
             float puckZCoordinate = puck.Rigidbody.transform.position.z;
@@ -3229,7 +3254,7 @@ namespace oomtm450PuckMod_Ruleset {
 
             if (closestPlayerToPuckTeam != PlayerTeam.None && IsIcing(closestPlayerToPuckTeam)) {
                 // The icing team wins the race, the icing is called off.
-                Logging.Log($"Icing {closestPlayerToPuckTeam} team called off by the deferred icing logic ({(icingHasToBeWarned == null ? "on a touch" : "physics update")}).", ServerConfig);
+                LogDeferredIcingDecision(closestPlayerToPuckTeam, "called off", isPhysicsUpdate, puck);
                 WarnNewIcing(closestPlayerToPuckTeam, icingHasToBeWarned);
                 WarnIcing(false, closestPlayerToPuckTeam);
                 ResetIcings(true);
@@ -3244,12 +3269,77 @@ namespace oomtm450PuckMod_Ruleset {
                 else
                     icingTeam = PlayerTeam.Red;
 
-                Logging.Log($"Icing {icingTeam} team called by the deferred icing logic ({(icingHasToBeWarned == null ? "on a touch" : "physics update")}).", ServerConfig);
+                LogDeferredIcingDecision(icingTeam, "called", isPhysicsUpdate, puck);
                 WarnNewIcing(icingTeam, icingHasToBeWarned);
                 CallIcing(icingTeam);
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Function that notes why the deferred icing logic did not decide an icing, when it ran in the physics update. Used for the logs.
+        /// </summary>
+        /// <param name="isPhysicsUpdate">Bool, true if the deferred icing logic ran in the physics update.</param>
+        /// <param name="reason">String, reason why the icing was not decided.</param>
+        /// <returns>Bool, always false (the icing has not been decided).</returns>
+        private static bool DeferredIcingIsUndecided(bool isPhysicsUpdate, string reason) {
+            if (isPhysicsUpdate) {
+                _deferredIcingUndecidedCount++;
+                _deferredIcingUndecidedReason = reason;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Method that logs an icing decided by the deferred icing logic.
+        /// The physics update should decide it before any touch does, so the state is always logged if a touch is what triggered the decision.
+        /// </summary>
+        /// <param name="team">PlayerTeam, team of the icing.</param>
+        /// <param name="decision">String, decision that was taken.</param>
+        /// <param name="isPhysicsUpdate">Bool, true if the deferred icing logic ran in the physics update.</param>
+        /// <param name="puck">Puck, puck that was iced.</param>
+        private static void LogDeferredIcingDecision(PlayerTeam team, string decision, bool isPhysicsUpdate, Puck puck) {
+            if (isPhysicsUpdate)
+                Logging.Log($"Icing {team} team {decision} by the deferred icing logic (physics update).", ServerConfig);
+            else
+                Logging.Log($"Icing {team} team {decision} by the deferred icing logic on a touch. {GetIcingStateForLogs(team, puck)}", ServerConfig, true);
+        }
+
+        /// <summary>
+        /// Function that describes the state of an active icing for the logs, to be able to tell why a touch decided it before the physics update did.
+        /// </summary>
+        /// <param name="team">PlayerTeam, team of the icing.</param>
+        /// <param name="puck">Puck, puck that was iced.</param>
+        /// <returns>String, state of the icing.</returns>
+        private static string GetIcingStateForLogs(PlayerTeam team, Puck puck) {
+            try {
+                List<string> players = new List<string>();
+                foreach (Player player in PlayerRegistry.GetPlayers()) {
+                    if (!player || !player.PlayerBody)
+                        continue;
+
+                    players.Add($"{player.Team} {player.Role} z {player.PlayerBody.transform.position.z.ToString("0.0", CultureInfo.InvariantCulture)}{(Codebase.PlayerFunc.IsPlayerPlaying(player) ? "" : " (not playing)")}");
+                }
+
+                string puckState = "none";
+                if (puck && puck.Rigidbody)
+                    puckState = $"z {puck.Rigidbody.transform.position.z.ToString("0.00", CultureInfo.InvariantCulture)}, zone {_puckZone}";
+
+                DateTime activeSince = _icingActiveSince[team];
+                string activeTime = "an unknown time";
+                if (activeSince != DateTime.MinValue)
+                    activeTime = $"{(long)(DateTime.UtcNow - activeSince).TotalMilliseconds} ms";
+
+                return $"Icing active for {activeTime}. " +
+                    $"Since then, the deferred icing logic ran {_deferredIcingUndecidedCount} times in the physics update without deciding (last reason : {_deferredIcingUndecidedReason}). " +
+                    $"Puck : {puckState}. Hashmarks : Blue z {ZoneFunc.ICE_Z_POSITIONS[IceElement.BlueTeam_HashMarks].Start.ToString("0.0", CultureInfo.InvariantCulture)}, Red z {ZoneFunc.ICE_Z_POSITIONS[IceElement.RedTeam_HashMarks].End.ToString("0.0", CultureInfo.InvariantCulture)}. " +
+                    $"Players : {string.Join(", ", players)}.";
+            }
+            catch (Exception ex) {
+                return $"The state of the icing could not be read. {ex.Message}";
+            }
         }
 
         /// <summary>
@@ -5574,7 +5664,18 @@ namespace oomtm450PuckMod_Ruleset {
         }
 
         private static void ServerManager_Update_IcingLogic(PlayerTeam team, Puck puck, Dictionary<PlayerTeam, bool?> icingHasToBeWarned) {
-            if (!IsIcingEnabled(team) || (icingHasToBeWarned[team] != null && !((bool)icingHasToBeWarned[team])))
+            if (!IsIcingEnabled(team)) {
+                // Icing has been turned off for the team (penalty, ref mode or command) while its icing was pending.
+                // Call it off instead of leaving it pending where nothing can see it, until icing is turned back on for the team.
+                if (_isIcingActive[team]) {
+                    WarnIcing(false, team, true);
+                    ResetIcing(team, true);
+                }
+
+                return;
+            }
+
+            if (icingHasToBeWarned[team] != null && !((bool)icingHasToBeWarned[team]))
                 return;
 
             if (!IsIcingPossible(puck, team, false) && _isIcingActive[team]) {
@@ -5586,6 +5687,10 @@ namespace oomtm450PuckMod_Ruleset {
                 _isIcingActiveTimers[team].Change((int)(ServerConfig.Icing.MaxActiveTime * _arenaScaleZ), Timeout.Infinite);
                 icingHasToBeWarned[team] = true;
                 _isIcingActive[team] = true;
+
+                _icingActiveSince[team] = DateTime.UtcNow;
+                _deferredIcingUndecidedCount = 0;
+                _deferredIcingUndecidedReason = "";
             }
         }
 
