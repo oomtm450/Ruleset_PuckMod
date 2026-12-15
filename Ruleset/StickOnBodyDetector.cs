@@ -1,7 +1,6 @@
 ﻿using Codebase;
 using System;
 using UnityEngine;
-using UnityEngine.XR;
 
 namespace oomtm450PuckMod_Ruleset {
     internal struct StickBodyResult {

@@ -2,7 +2,6 @@
 using HarmonyLib;
 using Newtonsoft.Json;
 using oomtm450PuckMod_Stats.Configs;
-using Steamworks;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
