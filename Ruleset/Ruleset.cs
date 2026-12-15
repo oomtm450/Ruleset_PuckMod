@@ -3290,6 +3290,7 @@ namespace oomtm450PuckMod_Ruleset {
         /// <summary>
         /// Method that waves off the icing of a team if a skater of the defending team is avoiding the puck on purpose.
         /// The puck is avoided when the same defending skater stays close enough to touch it, without touching it, for long enough (see IcingConfig).
+        /// Only the time where the puck is slow and low enough to be touched counts.
         /// It applies as soon as an icing is possible (puck on its way down the ice) and while it is active, so the icing never becomes active or gets called.
         /// Any touch on the puck resets the icings, so the time only adds up while the puck is not being touched.
         /// It runs in the physics update before the touch and deferred icing logic, so both types of icing are waved off the same way.
@@ -3319,8 +3320,8 @@ namespace oomtm450PuckMod_Ruleset {
             string avoidingPlayerSteamId = null;
             long avoidingTime = 0;
 
-            // A puck that is too high cannot be touched, so no one is avoiding it.
-            if (puckPosition.y < ServerConfig.Icing.AvoidedPuckMaxHeight + ArenaOffsetY) {
+            // A puck that is too high or too fast cannot be touched easily, so no one is avoiding it.
+            if (puckPosition.y < ServerConfig.Icing.AvoidedPuckMaxHeight + ArenaOffsetY && puck.Speed <= ServerConfig.Icing.AvoidedPuckMaxSpeed) {
                 foreach (Player player in PlayerRegistry.GetPlayers()) {
                     if (!Codebase.PlayerFunc.IsPlayerPlaying(player) || !player.PlayerBody || player.Team != defendingTeam || Codebase.PlayerFunc.IsGoalie(player))
                         continue;

@@ -617,6 +617,11 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         public float AvoidedPuckMaxHeight { get; set; } = 0.75f;
 
         /// <summary>
+        /// Float, max speed of the puck for it to be considered touchable by a skater close to it.
+        /// </summary>
+        public float AvoidedPuckMaxSpeed { get; set; } = 15f;
+
+        /// <summary>
         /// Bool, true if icing team stamina has to be drained.
         /// </summary>
         public bool StaminaDrain { get; set; } = true;
