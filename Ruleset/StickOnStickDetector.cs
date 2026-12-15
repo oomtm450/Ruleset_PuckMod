@@ -45,6 +45,8 @@ namespace oomtm450PuckMod_Ruleset {
         private const float LIFT_MIN_UP_RATIO = 0.08f;
         private const float LIFT_MAX_DOWN_RATIO = -0.08f;
         private const float LIFT_MIN_UNDER_NORMAL = 0.45f;     // Contact normal pointing this much downward toward the attacker = attacker's stick is under the victim's stick.
+        private const float LIFT_WEAK_UP_RATIO = 0.02f;        // Both the swing at contact AND the peak swing going up at least this much = lift, even if neither passes its own threshold.
+        private const float LIFT_MIN_VICTIM_RISE = 0.15f;      // Victim's stick rising this much after the contact (before confirmation) = it got lifted, not slashed.
 
         private const int PAIR_COOLDOWN_MS = 500;
         private const float SAMPLE_HISTORY = 0.3f;
@@ -82,6 +84,9 @@ namespace oomtm450PuckMod_Ruleset {
             internal string ContactKey;
             internal string PairKey;
             internal float Time;
+            internal Stick VictimStick;
+            internal float VictimStartY;
+            internal float VictimMaxY;
         }
 
         // Slashes waiting for confirmation : the call is only made once we know the sticks did not stay stuck together.
@@ -139,6 +144,15 @@ namespace oomtm450PuckMod_Ruleset {
                     continue;
                 }
 
+                // Stick lift : the victim's stick went up after the contact.
+                if (p.VictimStick && p.VictimStick.Rigidbody)
+                    p.VictimMaxY = Mathf.Max(p.VictimMaxY, p.VictimStick.Rigidbody.worldCenterOfMass.y);
+                float victimRise = p.VictimMaxY - p.VictimStartY;
+                if (victimRise > LIFT_MIN_VICTIM_RISE) {
+                    Logging.LogDebug($"SLASH cancelled {p.PairKey} : stick lift (victim stick rose {victimRise:F2} > {LIFT_MIN_VICTIM_RISE:F2})", Ruleset.ServerConfig);
+                    continue;
+                }
+
                 bool contactEnded = !_contacts.TryGetValue(p.ContactKey, out ContactSession session) || now - session.Last > CONTACT_GAP;
                 if (!contactEnded && now - p.Time < PENDING_MAX_WAIT) {
                     _pending.Add(p); // Still touching, keep waiting.
@@ -148,7 +162,7 @@ namespace oomtm450PuckMod_Ruleset {
                 if (!p.Result.Attacker || !p.Result.Victim)
                     continue;
 
-                Logging.LogDebug($"SLASH confirmed {p.PairKey} Reason:{p.Result.Reason}", Ruleset.ServerConfig);
+                Logging.LogDebug($"SLASH confirmed {p.PairKey} Reason:{p.Result.Reason} victimRise={victimRise:F2}", Ruleset.ServerConfig);
                 confirmed.Add(p.Result);
             }
 
@@ -410,6 +424,10 @@ namespace oomtm450PuckMod_Ruleset {
                     if (attackerAnalyze.RecentUpRatio > LIFT_MIN_UP_RATIO || attackerAnalyze.DownRatio < LIFT_MAX_DOWN_RATIO || under > LIFT_MIN_UNDER_NORMAL)
                         return Fail(result, $"Stick lift (attackerAnalyze.RecentUpRatio:{attackerAnalyze.RecentUpRatio} > LIFT_MIN_UP_RATIO:{LIFT_MIN_UP_RATIO} || attackerAnalyze.DownRatio:{attackerAnalyze.DownRatio} < LIFT_MAX_DOWN_RATIO:{LIFT_MAX_DOWN_RATIO} || under:{under} > LIFT_MIN_UNDER_NORMAL:{LIFT_MIN_UNDER_NORMAL})");
 
+                    // 6.1. Weaker lift : the swing is going up both at contact and at its fastest point (a slash is flat or downward).
+                    if (attackerAnalyze.RecentUpRatio > LIFT_WEAK_UP_RATIO && attackerAnalyze.DownRatio < -LIFT_WEAK_UP_RATIO && under >= 0f)
+                        return Fail(result, $"Stick lift, upward swing (attackerAnalyze.RecentUpRatio:{attackerAnalyze.RecentUpRatio} > {LIFT_WEAK_UP_RATIO} && attackerAnalyze.DownRatio:{attackerAnalyze.DownRatio} < {-LIFT_WEAK_UP_RATIO})");
+
                     // 7. Scrum.
                     if (ctx != SlashContext.VictimHasPuckFromBehind &&
                         CountPlayersNear(contactPoint, SCRUM_RADIUS, attackerId, victimId) >= SCRUM_PLAYER_COUNT &&
@@ -427,7 +445,16 @@ namespace oomtm450PuckMod_Ruleset {
                 result.Reason = isAxe ? "Axe" : (ctx == SlashContext.VictimHasPuck ? "Slash on puck carrier" : (ctx == SlashContext.VictimHasPuckFromBehind ? "Slash from behind on puck carrier" : (ctx == SlashContext.VictimFromBehind ? "Slash from behind" : "Slash")));
 
                 // Not called right away : ResolvePending confirms it once the sticks have separated without getting stuck.
-                _pending.Add(new PendingSlash { Result = result, ContactKey = contactKey, PairKey = pairKey, Time = Time.time });
+                float victimStartY = victimStick.Rigidbody ? victimStick.Rigidbody.worldCenterOfMass.y : 0f;
+                _pending.Add(new PendingSlash {
+                    Result = result,
+                    ContactKey = contactKey,
+                    PairKey = pairKey,
+                    Time = Time.time,
+                    VictimStick = victimStick,
+                    VictimStartY = victimStartY,
+                    VictimMaxY = victimStartY,
+                });
                 return result;
             }
             catch (Exception ex) {
