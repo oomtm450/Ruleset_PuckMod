@@ -596,6 +596,27 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         public float DeferredMaxHeight { get; set; } = 0.75f;
 
         /// <summary>
+        /// Bool, true if an icing is waved off when a skater of the defending team avoids the puck on purpose
+        /// (stays close enough to touch it for long enough without touching it). Applies to touch and deferred icing.
+        /// </summary>
+        public bool AvoidedPuckWaveOff { get; set; } = true;
+
+        /// <summary>
+        /// Float, max distance between a skater of the defending team and the puck for the puck to be considered close enough to be touched.
+        /// </summary>
+        public float AvoidedPuckMaxDistance { get; set; } = 2f;
+
+        /// <summary>
+        /// Int, number of milliseconds a skater of the defending team has to stay close enough to touch the puck, without touching it, for the icing to be waved off.
+        /// </summary>
+        public int AvoidedPuckMaxTime { get; set; } = 750;
+
+        /// <summary>
+        /// Float, max height of the puck for it to be considered touchable by a skater close to it.
+        /// </summary>
+        public float AvoidedPuckMaxHeight { get; set; } = 0.75f;
+
+        /// <summary>
         /// Bool, true if icing team stamina has to be drained.
         /// </summary>
         public bool StaminaDrain { get; set; } = true;
