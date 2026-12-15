@@ -2248,7 +2248,8 @@ namespace oomtm450PuckMod_Ruleset {
 
                     _dictPlayersPositionsForIcing.Clear();
                     foreach (Player player in players) {
-                        if (!Codebase.PlayerFunc.IsPlayerPlaying(player))
+                        // A player without a body cannot be on the ice. Skip him instead of letting him throw and stop the logic for every other player.
+                        if (!Codebase.PlayerFunc.IsPlayerPlaying(player) || !player.PlayerBody)
                             continue;
 
                         string playerSteamId = player.SteamId;
@@ -3134,6 +3135,7 @@ namespace oomtm450PuckMod_Ruleset {
             PlayerTeam otherTeam = TeamFunc.GetOtherTeam(player.Team);
             if (IsIcing(otherTeam)) {
                 if (!Codebase.PlayerFunc.IsGoalie(player)) {
+                    Logging.Log($"Icing {otherTeam} team called by a touch (deferred icing {(ServerConfig.Icing.Deferred ? "on, no skater behind the hashmarks" : "off")}).", ServerConfig);
                     CallIcing(otherTeam);
                     ResetIcings();
                 }
@@ -3201,7 +3203,7 @@ namespace oomtm450PuckMod_Ruleset {
             float puckZCoordinate = puck.Rigidbody.transform.position.z;
 
             // Only the skaters in the half of the ice where the puck is are part of the race.
-            if (puckZCoordinate > 0)
+            if (puckZCoordinate > ZoneFunc.GetMiddleZCoordinateOfIceElement(IceElement.CenterLine))
                 playersPositions = playersPositions.Where(x => x.Z > ZoneFunc.ICE_Z_POSITIONS[IceElement.CenterLine].End).ToList();
             else
                 playersPositions = playersPositions.Where(x => x.Z < ZoneFunc.ICE_Z_POSITIONS[IceElement.CenterLine].Start).ToList();
@@ -3227,6 +3229,7 @@ namespace oomtm450PuckMod_Ruleset {
 
             if (closestPlayerToPuckTeam != PlayerTeam.None && IsIcing(closestPlayerToPuckTeam)) {
                 // The icing team wins the race, the icing is called off.
+                Logging.Log($"Icing {closestPlayerToPuckTeam} team called off by the deferred icing logic ({(icingHasToBeWarned == null ? "on a touch" : "physics update")}).", ServerConfig);
                 WarnNewIcing(closestPlayerToPuckTeam, icingHasToBeWarned);
                 WarnIcing(false, closestPlayerToPuckTeam);
                 ResetIcings(true);
@@ -3241,6 +3244,7 @@ namespace oomtm450PuckMod_Ruleset {
                 else
                     icingTeam = PlayerTeam.Red;
 
+                Logging.Log($"Icing {icingTeam} team called by the deferred icing logic ({(icingHasToBeWarned == null ? "on a touch" : "physics update")}).", ServerConfig);
                 WarnNewIcing(icingTeam, icingHasToBeWarned);
                 CallIcing(icingTeam);
             }
