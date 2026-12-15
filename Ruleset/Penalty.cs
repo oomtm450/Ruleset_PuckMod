@@ -913,6 +913,12 @@ namespace oomtm450PuckMod_Ruleset {
 
                 case PenaltyType.Hooking:
                     return Ruleset.ServerConfig.Penalty.HookingTime;
+
+                case PenaltyType.Unsportsmanlike:
+                    return Ruleset.ServerConfig.Penalty.UnsportsmanlikeTime;
+
+                case PenaltyType.Fighting:
+                    return Ruleset.ServerConfig.Penalty.FightingTime;
             }
 
             return PenaltyModule.LONG_PENALTY_TIME_MS;
@@ -1018,5 +1024,8 @@ namespace oomtm450PuckMod_Ruleset {
         [Description("High stick"), Category("ToString")]
         HighStick,
         Hooking,
+        Fighting,
+        [Description("Unsportsmanlike conduct"), Category("ToString")]
+        Unsportsmanlike,
     }
 }

@@ -457,6 +457,16 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         public int HookingTime { get; set; } = PenaltyModule.LONG_PENALTY_TIME_MS;
 
         /// <summary>
+        /// Int, time in the box for an unsportsmanlike penalty in milliseconds.
+        /// </summary>
+        public int UnsportsmanlikeTime { get; set; } = PenaltyModule.LONG_PENALTY_TIME_MS;
+
+        /// <summary>
+        /// Int, time in the box for a fighting penalty in milliseconds.
+        /// </summary>
+        public int FightingTime { get; set; } = 120000;
+
+        /// <summary>
         /// Bool, true if the numeric values has to be replaced be the default ones. Make this false to use custom values.
         /// </summary>
         public bool UseDefaultNumericValues { get; set; } = true;
