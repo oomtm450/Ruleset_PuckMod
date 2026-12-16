@@ -3,6 +3,7 @@ using HarmonyLib;
 using oomtm450PuckMod_Ruleset.Configs;
 using oomtm450PuckMod_Ruleset.FaceoffViolation;
 using oomtm450PuckMod_Ruleset.UI;
+using oomtm450PuckMod_Ruleset.UI.RefUI;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -1806,6 +1807,31 @@ namespace oomtm450PuckMod_Ruleset {
 
                             return false;
                         }
+                        else if (content.StartsWith(@"/refui")) {
+                            content = content.Replace(@"/refui", "").Trim();
+
+                            if (string.IsNullOrEmpty(content))
+                                SystemFunc.AddClientChatMessage($"Ref UI is currently {(ClientConfig.RefUI ? "enabled" : "disabled")}. ({REF_UI_DEFAULT_KEY} to open while spectating)");
+                            else {
+                                bool refUI;
+                                if (content == "true" || content == "1")
+                                    refUI = true;
+                                else if (content == "false" || content == "0")
+                                    refUI = false;
+                                else
+                                    return true;
+
+                                ClientConfig.RefUI = refUI;
+                                ClientConfig.Save();
+
+                                if (!refUI)
+                                    RefUIController.Hide();
+
+                                SystemFunc.AddClientChatMessage($"{(refUI ? "Enabled" : "Disabled")} ref UI.");
+                            }
+
+                            return false;
+                        }
                         else if (content.StartsWith(@"/penlabelfontsize")) {
                             content = content.Replace(@"/penlabelfontsize", "").Trim();
 
@@ -2067,7 +2093,7 @@ namespace oomtm450PuckMod_Ruleset {
                         content = content.ToLowerInvariant();
 
                         if (content == @"/help")
-                            SystemFunc.AddClientChatMessage("Ruleset commands:\n<b>/penlabelfontsize</b> - Change font size of the penalty timers. (0-300)\n<b>/refsounds</b> - Enable or disable the sounds of refs (true-false)\n<b>/refvol</b> - Change the volume of refs (0.0-2.0)\n<b>/refscale</b> - Change the scale of the 2D refs images (0.0-2.0)\n<b>/reflabel</b> - Enable or disable the label under the 2D refs (true-false)\n<b>/reflabelfontsize</b> - Change font size of the label under the 2D refs. (0-300)\n<b>/voteref</b> - Vote to become ref\n<b>/voteremoveref</b> - Vote to remove a ref (Number, Name, SteamId or nothing if you are ref and want to remove yourself)\n<b>REF UI</b> - F7 to open\n");
+                            SystemFunc.AddClientChatMessage("Ruleset commands:\n<b>/penlabelfontsize</b> - Change font size of the penalty timers. (0-300)\n<b>/refsounds</b> - Enable or disable the sounds of refs (true-false)\n<b>/refvol</b> - Change the volume of refs (0.0-2.0)\n<b>/refscale</b> - Change the scale of the 2D refs images (0.0-2.0)\n<b>/reflabel</b> - Enable or disable the label under the 2D refs (true-false)\n<b>/reflabelfontsize</b> - Change font size of the label under the 2D refs. (0-300)\n<b>/refui</b> - Enable or disable the ref UI (true-false)\n<b>/voteref</b> - Vote to become ref\n<b>/voteremoveref</b> - Vote to remove a ref (Number, Name, SteamId or nothing if you are ref and want to remove yourself)\n<b>REF UI</b> - " + REF_UI_DEFAULT_KEY + " to open while spectating, Alt to switch the mouse between the UI and the game\n");
                     }
                 }
                 catch (Exception ex) {
@@ -2689,7 +2715,12 @@ namespace oomtm450PuckMod_Ruleset {
             public static void Postfix() {
                 try {
                     // If this is the server, do not use the patch.
-                    if (ServerFunc.IsDedicatedServer() || NetworkManager.Singleton == null || !NetworkManager.Singleton.IsConnectedClient || NetworkManager.Singleton.CustomMessagingManager == null)
+                    if (ServerFunc.IsDedicatedServer())
+                        return;
+
+                    RefUIController.Update();
+
+                    if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsConnectedClient || NetworkManager.Singleton.CustomMessagingManager == null)
                         return;
 
                     if (!_hasRegisteredWithNamedMessageHandler || !_serverHasResponded) {
@@ -4030,6 +4061,8 @@ namespace oomtm450PuckMod_Ruleset {
                 // If this is the server, do not use the patch.
                 if (ServerFunc.IsDedicatedServer())
                     return;
+
+                RefUIController.OnSceneLoaded(message.Scene);
 
                 if (!SystemFunc.IsLevelScene(message.Scene))
                     return;
@@ -5948,6 +5981,7 @@ namespace oomtm450PuckMod_Ruleset {
                 else {
                     EventManager.Subscribe<SceneLoaded>(Event_OnSceneLoaded);
                     EventManager.Subscribe<ClientStopped>(Event_OnClientStopped);
+                    RefUIController.Initialize();
                 }
 
                 Logging.Log("Unpatching unused code depending on ServerConfig.", ServerConfig, true);
@@ -6023,6 +6057,7 @@ namespace oomtm450PuckMod_Ruleset {
                     EventManager.Unsubscribe<SceneLoaded>(Event_OnSceneLoaded);
                     EventManager.Unsubscribe<ClientStopped>(Event_OnClientStopped);
                     Event_OnClientStopped(new ClientStopped(false));
+                    RefUIController.Dispose();
                     NetworkManager.Singleton?.CustomMessagingManager?.UnregisterNamedMessageHandler(Constants.FROM_SERVER_TO_CLIENT);
                     //_getStickLocation.Disable();
                 }

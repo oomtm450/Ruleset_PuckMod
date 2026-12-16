@@ -76,6 +76,11 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         public int RefSignalLabelFontSize { get; set; } = 20;
 
         /// <summary>
+        /// Bool, true if the ref UI can be opened with its key.
+        /// </summary>
+        public bool RefUI { get; set; } = true;
+
+        /// <summary>
         /// Function that serialize the ClientConfig object.
         /// </summary>
         /// <returns>String, serialized ClientConfig.</returns>
