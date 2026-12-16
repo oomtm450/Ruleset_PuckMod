@@ -29,7 +29,7 @@ namespace oomtm450PuckMod_Ruleset {
         /// <summary>
         /// Const string, version of the mod.
         /// </summary>
-        private static readonly string MOD_VERSION = "1.2.0DEV10";
+        private static readonly string MOD_VERSION = "1.2.0DEV11";
 
         /// <summary>
         /// ReadOnlyCollection of string, last released versions of the mod.
@@ -61,6 +61,7 @@ namespace oomtm450PuckMod_Ruleset {
             "1.2.0DEV7",
             "1.2.0DEV8",
             "1.2.0DEV9",
+            "1.2.0DEV10",
         });
 
         /// <summary>
@@ -4934,6 +4935,14 @@ namespace oomtm450PuckMod_Ruleset {
                         else if (dataStr.Contains("hook")) {
                             dataStr = dataStr.Replace("hooking", "").Replace("hook", "");
                             penaltyType = PenaltyType.Hooking;
+                        }
+                        else if (dataStr.Contains("fight")) {
+                            dataStr = dataStr.Replace("fighting", "").Replace("fight", "");
+                            penaltyType = PenaltyType.Fighting;
+                        }
+                        else if (dataStr.Contains("unsport")) {
+                            dataStr = dataStr.Replace("unsportsmanlike", "").Replace("unsportsman", "").Replace("unsports", "").Replace("unsport", "");
+                            penaltyType = PenaltyType.Unsportsmanlike;
                         }
                         else
                             break;

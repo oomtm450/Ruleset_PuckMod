@@ -1037,9 +1037,10 @@ namespace oomtm450PuckMod_Ruleset {
         HighStick,
         [RefMenuPenalty("hook", VictimKind.ChosenPlayer)]
         Hooking,
-        // Not in the ref UI penalty menu.
+        [RefMenuPenalty("fight", VictimKind.None)]
         Fighting,
         [Description("Unsportsmanlike conduct"), Category("ToString")]
+        [RefMenuPenalty("unsport", VictimKind.None)]
         Unsportsmanlike,
     }
 }
