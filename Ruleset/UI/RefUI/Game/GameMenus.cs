@@ -11,7 +11,15 @@ namespace oomtm450PuckMod_Ruleset.UI.RefUI.Game {
         /// <summary>True if the pause menu, the scoreboard, the team/position select or a menu opened from them is showing.</summary>
         public static bool AnyOpen() {
             UINavigation navigation = GlobalStateManager.UINavigation;
-            if (navigation.Screen != UIScreen.None || navigation.IsScoreboardOpen || navigation.IsFriendsOpen)
+            return navigation.IsScoreboardOpen || navigation.IsFriendsOpen || AnyScreenOpen();
+        }
+
+        /// <summary>
+        /// True if a menu that can hand over to another menu is showing: the pause menu and the menus opened from it, the team select or the position select.
+        /// The scoreboard is not one of them: it only shows while its key is held and nothing opens from it.
+        /// </summary>
+        public static bool AnyScreenOpen() {
+            if (GlobalStateManager.UINavigation.Screen != UIScreen.None)
                 return true;
 
             // The team select and the position select are shown from the phase of the local player.
