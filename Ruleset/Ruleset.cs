@@ -3,6 +3,7 @@ using HarmonyLib;
 using oomtm450PuckMod_Ruleset.Configs;
 using oomtm450PuckMod_Ruleset.FaceoffViolation;
 using oomtm450PuckMod_Ruleset.UI;
+using oomtm450PuckMod_Ruleset.UI.RefUI;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -100,6 +101,11 @@ namespace oomtm450PuckMod_Ruleset {
         private const int AVOIDED_PUCK_MAX_CHECK_GAP_MILLISECONDS = 250;
 
         internal const string REF_UI_DEFAULT_KEY = "F7";
+
+        /// <summary>
+        /// Const string, end of the chat messages of the server that announce a new referee. The clients replace the key with their own. (/refuikey)
+        /// </summary>
+        internal const string REF_UI_KEY_MESSAGE_SUFFIX = "(" + REF_UI_DEFAULT_KEY + " for UI)";
 
         private static Dictionary<PlayerTeam, Dictionary<string, Quaternion>> POSITION_ROTATION_ON_FACEOFF = null;
 
@@ -1807,6 +1813,49 @@ namespace oomtm450PuckMod_Ruleset {
 
                             return false;
                         }
+                        else if (content.StartsWith(@"/refuikey")) {
+                            content = content.Replace(@"/refuikey", "").Trim();
+
+                            if (string.IsNullOrEmpty(content))
+                                SystemFunc.AddClientChatMessage($"Ref UI key is currently {RefUIController.ToggleKeyName}. (/refuikey {REF_UI_DEFAULT_KEY} to reset)");
+                            else if (RefUIController.TryParseKey(content, out UnityEngine.InputSystem.Key refUIKey)) {
+                                ClientConfig.RefUIKey = refUIKey.ToString();
+                                ClientConfig.Save();
+
+                                RefUIController.OnToggleKeyChanged();
+
+                                SystemFunc.AddClientChatMessage($"Ref UI key is now {RefUIController.ToggleKeyName}.");
+                            }
+                            else
+                                SystemFunc.AddClientChatMessage($"\"{content}\" is not a key that can be used for the ref UI. Examples : F8, K, 5, Numpad0, Backquote. (Escape, Enter, Tab and Alt can't be used)");
+
+                            return false;
+                        }
+                        else if (content.StartsWith(@"/refui")) {
+                            content = content.Replace(@"/refui", "").Trim();
+
+                            if (string.IsNullOrEmpty(content))
+                                SystemFunc.AddClientChatMessage($"Ref UI is currently {(ClientConfig.RefUI ? "enabled" : "disabled")}. ({RefUIController.ToggleKeyName} to open while spectating)");
+                            else {
+                                bool refUI;
+                                if (content == "true" || content == "1")
+                                    refUI = true;
+                                else if (content == "false" || content == "0")
+                                    refUI = false;
+                                else
+                                    return true;
+
+                                ClientConfig.RefUI = refUI;
+                                ClientConfig.Save();
+
+                                if (!refUI)
+                                    RefUIController.Hide();
+
+                                SystemFunc.AddClientChatMessage($"{(refUI ? "Enabled" : "Disabled")} ref UI.");
+                            }
+
+                            return false;
+                        }
                         else if (content.StartsWith(@"/penlabelfontsize")) {
                             content = content.Replace(@"/penlabelfontsize", "").Trim();
 
@@ -2068,7 +2117,7 @@ namespace oomtm450PuckMod_Ruleset {
                         content = content.ToLowerInvariant();
 
                         if (content == @"/help")
-                            SystemFunc.AddClientChatMessage("Ruleset commands:\n<b>/penlabelfontsize</b> - Change font size of the penalty timers. (0-300)\n<b>/refsounds</b> - Enable or disable the sounds of refs (true-false)\n<b>/refvol</b> - Change the volume of refs (0.0-2.0)\n<b>/refscale</b> - Change the scale of the 2D refs images (0.0-2.0)\n<b>/reflabel</b> - Enable or disable the label under the 2D refs (true-false)\n<b>/reflabelfontsize</b> - Change font size of the label under the 2D refs. (0-300)\n<b>/voteref</b> - Vote to become ref\n<b>/voteremoveref</b> - Vote to remove a ref (Number, Name, SteamId or nothing if you are ref and want to remove yourself)\n<b>REF UI</b> - F7 to open\n");
+                            SystemFunc.AddClientChatMessage("Ruleset commands:\n<b>/penlabelfontsize</b> - Change font size of the penalty timers. (0-300)\n<b>/refsounds</b> - Enable or disable the sounds of refs (true-false)\n<b>/refvol</b> - Change the volume of refs (0.0-2.0)\n<b>/refscale</b> - Change the scale of the 2D refs images (0.0-2.0)\n<b>/reflabel</b> - Enable or disable the label under the 2D refs (true-false)\n<b>/reflabelfontsize</b> - Change font size of the label under the 2D refs. (0-300)\n<b>/refui</b> - Enable or disable the ref UI (true-false)\n<b>/refuikey</b> - Change the key that opens the ref UI (F8, K, 5, Numpad0, etc.)\n<b>/voteref</b> - Vote to become ref\n<b>/voteremoveref</b> - Vote to remove a ref (Number, Name, SteamId or nothing if you are ref and want to remove yourself)\n<b>REF UI</b> - " + RefUIController.ToggleKeyName + " to open while spectating, Alt to switch the mouse between the UI and the game\n");
                     }
                 }
                 catch (Exception ex) {
@@ -2690,7 +2739,12 @@ namespace oomtm450PuckMod_Ruleset {
             public static void Postfix() {
                 try {
                     // If this is the server, do not use the patch.
-                    if (ServerFunc.IsDedicatedServer() || NetworkManager.Singleton == null || !NetworkManager.Singleton.IsConnectedClient || NetworkManager.Singleton.CustomMessagingManager == null)
+                    if (ServerFunc.IsDedicatedServer())
+                        return;
+
+                    RefUIController.Update();
+
+                    if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsConnectedClient || NetworkManager.Singleton.CustomMessagingManager == null)
                         return;
 
                     if (!_hasRegisteredWithNamedMessageHandler || !_serverHasResponded) {
@@ -2790,6 +2844,15 @@ namespace oomtm450PuckMod_Ruleset {
                         return true;
 
                     string message = chatMessage.Content.ToString();
+
+                    // The server announces a new referee with the default key of the ref UI : show the key of this player instead.
+                    if (message.EndsWith(REF_UI_KEY_MESSAGE_SUFFIX) && message.Contains(" is now a referee ")) {
+                        string refUIKeyName = RefUIController.ToggleKeyName;
+                        if (refUIKeyName != REF_UI_DEFAULT_KEY)
+                            chatMessage.Content = new Unity.Collections.FixedString512Bytes(message.Substring(0, message.Length - REF_UI_KEY_MESSAGE_SUFFIX.Length) + $"({refUIKeyName} for UI)");
+
+                        return true;
+                    }
 
                     if ((message.StartsWith("HIGH STICK") || message.StartsWith("OFFSIDE") || message.StartsWith("ICING")) && (message.Contains("CALLED OFF") || !message.Contains("CALLED")))
                         return false;
@@ -4035,6 +4098,8 @@ namespace oomtm450PuckMod_Ruleset {
                 if (ServerFunc.IsDedicatedServer())
                     return;
 
+                RefUIController.OnSceneLoaded(message.Scene);
+
                 if (!SystemFunc.IsLevelScene(message.Scene))
                     return;
 
@@ -4734,7 +4799,7 @@ namespace oomtm450PuckMod_Ruleset {
                             RefVote.AddRef(dataStr, false);
                             _permaRefsSteamId.Add(dataStr);
 
-                            SystemChatMessages.Add($"#{addedPermaRefSteamIdPlayer.Number} {addedPermaRefSteamIdPlayer.Username} is now a referee until server restart. ({REF_UI_DEFAULT_KEY} for UI)");
+                            SystemChatMessages.Add($"#{addedPermaRefSteamIdPlayer.Number} {addedPermaRefSteamIdPlayer.Username} is now a referee until server restart. {REF_UI_KEY_MESSAGE_SUFFIX}");
                             Logging.Log($"Added #{addedPermaRefSteamIdPlayer.Number} {addedPermaRefSteamIdPlayer.Username} [{dataStr}] as a referee until server restart.", ServerConfig);
                         }
                         break;
@@ -5952,6 +6017,7 @@ namespace oomtm450PuckMod_Ruleset {
                 else {
                     EventManager.Subscribe<SceneLoaded>(Event_OnSceneLoaded);
                     EventManager.Subscribe<ClientStopped>(Event_OnClientStopped);
+                    RefUIController.Initialize();
                 }
 
                 Logging.Log("Unpatching unused code depending on ServerConfig.", ServerConfig, true);
@@ -6027,6 +6093,7 @@ namespace oomtm450PuckMod_Ruleset {
                     EventManager.Unsubscribe<SceneLoaded>(Event_OnSceneLoaded);
                     EventManager.Unsubscribe<ClientStopped>(Event_OnClientStopped);
                     Event_OnClientStopped(new ClientStopped(false));
+                    RefUIController.Dispose();
                     NetworkManager.Singleton?.CustomMessagingManager?.UnregisterNamedMessageHandler(Constants.FROM_SERVER_TO_CLIENT);
                     //_getStickLocation.Disable();
                 }
@@ -6430,7 +6497,7 @@ namespace oomtm450PuckMod_Ruleset {
                 Ruleset.ChangeRefMode(RefMode.Hybrid);
 
             if (showMessage) {
-                Ruleset.SystemChatMessages.Add($"#{newRef.Number} {newRef.Username} is now a referee for {Ruleset.ServerConfig.RefModeGameAmount} game{(Ruleset.ServerConfig.RefModeGameAmount > 1 ? "s" : "")}. ({Ruleset.REF_UI_DEFAULT_KEY} for UI)");
+                Ruleset.SystemChatMessages.Add($"#{newRef.Number} {newRef.Username} is now a referee for {Ruleset.ServerConfig.RefModeGameAmount} game{(Ruleset.ServerConfig.RefModeGameAmount > 1 ? "s" : "")}. {Ruleset.REF_UI_KEY_MESSAGE_SUFFIX}");
                 Logging.Log($"Added #{newRef.Number} {newRef.Username} [{newRef.SteamId}] as a referee for {Ruleset.ServerConfig.RefModeGameAmount} game{(Ruleset.ServerConfig.RefModeGameAmount > 1 ? "s" : "")}.", Ruleset.ServerConfig);
             }
         }

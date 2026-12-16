@@ -12,6 +12,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Changelog of the ref UI, embedded in the DLL and shown in its Versions panel. -->
+    <None Remove="UI\RefUI\changelog.json" />
+    <EmbeddedResource Include="UI\RefUI\changelog.json" LogicalName="oomtm450PuckMod_Ruleset.UI.RefUI.changelog.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Reference Include="0Harmony">
       <HintPath>C:\Users\oomtm\Desktop\PuckModding\Puck1572\DLLs\0Harmony.dll</HintPath>
     </Reference>

@@ -76,6 +76,16 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         public int RefSignalLabelFontSize { get; set; } = 20;
 
         /// <summary>
+        /// Bool, true if the ref UI can be opened with its key.
+        /// </summary>
+        public bool RefUI { get; set; } = true;
+
+        /// <summary>
+        /// String, name of the key that opens and closes the ref UI. (Name of a key of the input system of Unity : F7, F8, K, Digit1, Numpad0, etc.)
+        /// </summary>
+        public string RefUIKey { get; set; } = Ruleset.REF_UI_DEFAULT_KEY;
+
+        /// <summary>
         /// Function that serialize the ClientConfig object.
         /// </summary>
         /// <returns>String, serialized ClientConfig.</returns>
@@ -136,6 +146,11 @@ namespace oomtm450PuckMod_Ruleset.Configs {
                     config.RefSignalLabelFontSize = 300;
                 else if (config.RefSignalLabelFontSize < 0)
                     config.RefSignalLabelFontSize = 0;
+
+                if (UI.RefUI.RefUIController.TryParseKey(config.RefUIKey, out UnityEngine.InputSystem.Key refUIKey))
+                    config.RefUIKey = refUIKey.ToString();
+                else
+                    config.RefUIKey = Ruleset.REF_UI_DEFAULT_KEY;
 
                 config.Save();
 
