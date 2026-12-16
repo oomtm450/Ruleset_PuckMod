@@ -25,6 +25,9 @@ namespace oomtm450PuckMod_Ruleset.UI.RefUI.Components {
             Render();
         }
 
+        /// <summary>Renders the hint again, after the key of the ref UI has been changed.</summary>
+        public void Refresh() => Render();
+
         public void SetLightTheme(bool isLightTheme) {
             _isLightTheme = isLightTheme;
             Render();
@@ -33,7 +36,7 @@ namespace oomtm450PuckMod_Ruleset.UI.RefUI.Components {
         private void Render() {
             if (_label == null) return;
             string focus = _uiHasFocus ? "UI" : "Game";
-            _label.text = $"{Key("F7")} Hide UI   ·   {Key("Alt")} Focus: {focus}";
+            _label.text = $"{Key(RefUIController.ToggleKeyName)} Hide UI   ·   {Key("Alt")} Focus: {focus}";
         }
 
         private string Key(string key) => $"<color={(_isLightTheme ? KeyColorLight : KeyColorDark)}>{key}</color>";

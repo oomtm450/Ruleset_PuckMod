@@ -51,6 +51,31 @@ namespace oomtm450PuckMod_Ruleset.UI.RefUI {
 
         private static bool _updateErrorLogged = false;
 
+        private static string _toggleKeyName = null;
+
+        private static Key _toggleKey = Key.F7;
+
+        /// <summary>
+        /// Key, key that shows and hides the ref UI, from the RefUIKey client config.
+        /// </summary>
+        internal static Key ToggleKey {
+            get {
+                string keyName = Ruleset.ClientConfig?.RefUIKey;
+                if (keyName != _toggleKeyName) {
+                    _toggleKeyName = keyName;
+                    if (!TryParseKey(keyName, out _toggleKey))
+                        TryParseKey(Ruleset.REF_UI_DEFAULT_KEY, out _toggleKey);
+                }
+
+                return _toggleKey;
+            }
+        }
+
+        /// <summary>
+        /// String, name of the key that shows and hides the ref UI, as shown to the player.
+        /// </summary>
+        internal static string ToggleKeyName => ToggleKey.ToString();
+
         /// <summary>
         /// Bool, true if the ref UI is currently shown.
         /// </summary>
@@ -154,11 +179,59 @@ namespace oomtm450PuckMod_Ruleset.UI.RefUI {
             if (keyboard == null || GameMenus.ChatIsTyping() || _uiManager.IsTyping)
                 return;
 
-            if (keyboard.f7Key.wasPressedThisFrame)
+            if (keyboard[ToggleKey].wasPressedThisFrame)
                 Toggle();
 
             if (_uiManager.IsVisible && keyboard.altKey.wasPressedThisFrame)
                 _uiManager.ToggleInputFocus();
+        }
+
+        /// <summary>
+        /// Function that reads the name of a key that can be used to show and hide the ref UI.
+        /// The names are the ones of the input system of Unity (F8, K, Numpad0, etc.), a single digit being the digit key of the top row.
+        /// Escape, Enter, Tab and Alt are refused, they are used by the game and by the ref UI.
+        /// </summary>
+        /// <param name="keyName">String, name of the key. Not case sensitive.</param>
+        /// <param name="key">Key, key found.</param>
+        /// <returns>Bool, true if the name is the name of a usable key.</returns>
+        internal static bool TryParseKey(string keyName, out Key key) {
+            key = Key.None;
+            if (string.IsNullOrWhiteSpace(keyName))
+                return false;
+
+            keyName = keyName.Trim();
+            if (keyName.Length == 1 && char.IsDigit(keyName[0]))
+                keyName = "Digit" + keyName;
+
+            // A number would be read as the value of the enum instead of the name of a key.
+            if (!char.IsLetter(keyName[0]) || !Enum.TryParse(keyName, true, out Key parsedKey) || !Enum.IsDefined(typeof(Key), parsedKey))
+                return false;
+
+            switch (parsedKey) {
+                case Key.None:
+                case Key.Escape:
+                case Key.Enter:
+                case Key.NumpadEnter:
+                case Key.Tab:
+                case Key.LeftAlt:
+                case Key.RightAlt:
+                    return false;
+            }
+
+            // Dummy key of the input system, it is never pressed.
+            if (parsedKey.ToString() == "IMESelected")
+                return false;
+
+            key = parsedKey;
+            return true;
+        }
+
+        /// <summary>
+        /// Method that updates what shows the key of the ref UI, after it has been changed in the client config.
+        /// </summary>
+        internal static void OnToggleKeyChanged() {
+            if (_uiManager != null)
+                _uiManager.RefreshHint();
         }
 
         /// <summary>
@@ -184,7 +257,7 @@ namespace oomtm450PuckMod_Ruleset.UI.RefUI {
             }
 
             if (!Ruleset.ClientConfig.RefUI) {
-                RefUILog.Log($"{Ruleset.REF_UI_DEFAULT_KEY} pressed, but the ref UI is disabled. (/refui true to enable)");
+                RefUILog.Log($"{ToggleKeyName} pressed, but the ref UI is disabled. (/refui true to enable)");
                 return;
             }
 
@@ -198,7 +271,7 @@ namespace oomtm450PuckMod_Ruleset.UI.RefUI {
             }
 
             if (GameCamera.ActiveType() != GameCameraType.Spectator) {
-                RefUILog.Log($"{Ruleset.REF_UI_DEFAULT_KEY} pressed, but not in spectator camera.");
+                RefUILog.Log($"{ToggleKeyName} pressed, but not in spectator camera.");
                 return;
             }
 

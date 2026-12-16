@@ -209,6 +209,9 @@ namespace oomtm450PuckMod_Ruleset.UI.RefUI {
             RefUILog.Log("Game menu closed, ref UI restored.");
         }
 
+        /// <summary>Shows the current key of the ref UI in the hint at the top of the screen.</summary>
+        public void RefreshHint() => _hint?.Refresh();
+
         /// <summary>Forgets a pending resume (e.g. the camera changed while a menu was open).</summary>
         public void CancelResume() => IsSuspended = false;
 

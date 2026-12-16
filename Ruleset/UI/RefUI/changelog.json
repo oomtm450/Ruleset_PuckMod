@@ -8,6 +8,7 @@
         "Slashing, high stick and hooking in the penalty menu",
         "Escape closes the open menu or leaves the text box before opening the pause menu",
         "/refui true-false enables or disables the ref UI",
+        "/refuikey changes the key that opens the ref UI (F7 by default)",
         "Theme and layout are saved in oomtm450_ruleset_refui.json, in the config folder (the RefModeUI settings are copied on first load)"
       ],
       "removed": [
