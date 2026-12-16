@@ -3749,6 +3749,9 @@ namespace oomtm450PuckMod_Ruleset {
 
                             float maxPossibleTimeLimit = ((float)((SystemFunc.GetDistance(puck.Rigidbody.transform.position.x, puck.Rigidbody.transform.position.z, player.PlayerBody.transform.position.x, player.PlayerBody.transform.position.z) * (ServerConfig.Icing.DeferredMaxPossibleTimeMultiplicator * _arenaScaleZ)) + (ServerConfig.Icing.DeferredMaxPossibleTimeAddition * _arenaScaleZ))) - (Math.Abs(player.PlayerBody.transform.position.z) * (ServerConfig.Icing.DeferredMaxPossibleTimeDistanceDelta * _arenaScaleZ));
 
+                            // A player with more stamina can get to the puck faster, so his limit is lower. Half stamina leaves the limit as is.
+                            maxPossibleTimeLimit *= 1f + ((0.5f - Mathf.Clamp01(player.PlayerBody.Stamina)) * 2f * ServerConfig.Icing.DeferredMaxPossibleTimeStaminaDelta);
+
                             if (maxPossibleTime >= maxPossibleTimeLimit) {
                                 _isIcingPossible[team] = new IcingObject();
                                 return false;
