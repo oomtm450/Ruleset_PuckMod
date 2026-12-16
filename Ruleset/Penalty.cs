@@ -374,6 +374,16 @@ namespace oomtm450PuckMod_Ruleset {
         }
 
         internal static bool GivePenalty(PenaltyType penaltyType, Player penalizedPlayer, string receivingPlayerSteamId = "", Player referee = null) {
+            bool penaltyGiven = TryGivePenalty(penaltyType, penalizedPlayer, receivingPlayerSteamId, referee);
+
+            // Used to tell from the logs that a penalty was detected but not given (penalty turned off, player already penalized, not enough players, etc.).
+            if (!penaltyGiven)
+                Logging.LogDebug($"Penalty {penaltyType} detected but not given.", Ruleset.ServerConfig);
+
+            return penaltyGiven;
+        }
+
+        private static bool TryGivePenalty(PenaltyType penaltyType, Player penalizedPlayer, string receivingPlayerSteamId, Player referee) {
             string penalizedPlayerSteamId;
 
             try {
