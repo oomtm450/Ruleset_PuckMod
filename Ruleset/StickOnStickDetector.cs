@@ -44,8 +44,10 @@ namespace oomtm450PuckMod_Ruleset {
 
         private const float LIFT_MIN_UP_RATIO = 0.08f;
         private const float LIFT_MAX_DOWN_RATIO = -0.08f;
-        private const float LIFT_MIN_UNDER_NORMAL = 0.45f;     // Contact normal pointing this much downward toward the attacker = attacker's stick is under the victim's stick.
+        private const float LIFT_MIN_UNDER_NORMAL = 0.35f;     // Contact normal pointing this much downward toward the attacker = attacker's stick is under the victim's stick.
         private const float LIFT_WEAK_UP_RATIO = 0.02f;        // Both the swing at contact AND the peak swing going up at least this much = lift, even if neither passes its own threshold.
+        private const float FLAT_SWING_MAX_DOWN = 0.15f;       // Swing with less downward motion than this = flat swing, not a chop.
+        private const float NEUTRAL_FLAT_SPEED_MULTIPLIER = 1.25f; // Neutral context (no puck, not from behind) : a flat swing must be this much faster to be a slash.
         private const float LIFT_MIN_VICTIM_RISE = 0.15f;      // Victim's stick rising this much after the contact (before confirmation) = it got lifted, not slashed.
 
         private const int PAIR_COOLDOWN_MS = 500;
@@ -427,6 +429,10 @@ namespace oomtm450PuckMod_Ruleset {
                     // 6.1. Weaker lift : the swing is going up both at contact and at its fastest point (a slash is flat or downward).
                     if (attackerAnalyze.RecentUpRatio > LIFT_WEAK_UP_RATIO && attackerAnalyze.DownRatio < -LIFT_WEAK_UP_RATIO && under >= 0f)
                         return Fail(result, $"Stick lift, upward swing (attackerAnalyze.RecentUpRatio:{attackerAnalyze.RecentUpRatio} > {LIFT_WEAK_UP_RATIO} && attackerAnalyze.DownRatio:{attackerAnalyze.DownRatio} < {-LIFT_WEAK_UP_RATIO})");
+
+                    // 6.2. Neutral stick check : no puck, not from behind, flat swing = stick-on-stick play unless it is really hard.
+                    if (ctx == SlashContext.Neutral && downScore < FLAT_SWING_MAX_DOWN && attackerAnalyze.PeakSpeed < MIN_ATTACKER_SWING_SPEED * m * NEUTRAL_FLAT_SPEED_MULTIPLIER)
+                        return Fail(result, $"Neutral flat stick check (downScore:{downScore} < {FLAT_SWING_MAX_DOWN} && attackerAnalyze.PeakSpeed:{attackerAnalyze.PeakSpeed} < {MIN_ATTACKER_SWING_SPEED * m * NEUTRAL_FLAT_SPEED_MULTIPLIER})");
 
                     // 7. Scrum.
                     if (ctx != SlashContext.VictimHasPuckFromBehind &&
