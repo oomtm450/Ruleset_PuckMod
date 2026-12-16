@@ -1,4 +1,5 @@
 ﻿using Codebase;
+using oomtm450PuckMod_Ruleset.UI.RefUI.Game;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -1010,21 +1011,33 @@ namespace oomtm450PuckMod_Ruleset {
     }
 
     public enum PenaltyType {
+        [RefMenuPenalty("int", VictimKind.ChosenPlayer)]
         Interference,
         [Description("Goalie interference"), Category("ToString")]
+        [RefMenuPenalty("gint", VictimKind.OpposingGoalie)]
         GoalieInterference,
         [Description("Delay of game"), Category("ToString")]
+        [RefMenuPenalty("dog", VictimKind.None)]
         DelayOfGame,
+        [RefMenuPenalty("trip", VictimKind.ChosenPlayer)]
         Tripping,
+        [RefMenuPenalty("embel", VictimKind.None)]
         Embellishment,
         [Description("Faceoff violation"), Category("ToString")]
+        [RefMenuPenalty("foff", VictimKind.None)]
         FaceoffViolation,
+        [RefMenuPenalty("rough", VictimKind.ChosenPlayer)]
         Roughing,
+        [RefMenuPenalty("charge", VictimKind.ChosenPlayer)]
         Charging,
+        [RefMenuPenalty("slash", VictimKind.ChosenPlayer)]
         Slashing,
         [Description("High stick"), Category("ToString")]
+        [RefMenuPenalty("hs", VictimKind.ChosenPlayer)]
         HighStick,
+        [RefMenuPenalty("hook", VictimKind.ChosenPlayer)]
         Hooking,
+        // Not in the ref UI penalty menu.
         Fighting,
         [Description("Unsportsmanlike conduct"), Category("ToString")]
         Unsportsmanlike,
