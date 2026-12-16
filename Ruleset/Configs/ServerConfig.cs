@@ -570,9 +570,9 @@ namespace oomtm450PuckMod_Ruleset.Configs {
 
         /// <summary>
         /// Float, part of the deferred icing max possible time that is removed for a player with full stamina and added for a player with no stamina (after distance delta).
-        /// A player with half stamina is not affected. 0.05 is 5%. Use 0 to turn this off.
+        /// A player with half stamina is not affected. 0.03 is 3%. Use 0 to turn this off.
         /// </summary>
-        public float DeferredMaxPossibleTimeStaminaDelta { get; set; } = 0.05f;
+        public float DeferredMaxPossibleTimeStaminaDelta { get; set; } = 0.03f;
 
         /// <summary>
         /// Dictionary of Zone and float, number of milliseconds after puck exiting the stick before arriving behind the goal line to not be considered for icing for each zone.
