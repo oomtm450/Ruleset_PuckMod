@@ -17,11 +17,14 @@ namespace oomtm450PuckMod_Ruleset.UI.RefUI.Game {
             IsGoalie = isGoalie;
         }
 
-        /// <summary>Players of a team, read from the game's PlayerRegistry.</summary>
+        /// <summary>
+        /// Players of a team, read from the game's PlayerRegistry.
+        /// Bots (the practice dummies of MaxPractice for example) and replay copies are left out, they can't be penalized.
+        /// </summary>
         public static List<PlayerInfo> GetRoster(PlayerTeam team) {
             try {
                 return PlayerRegistry.GetPlayersByTeam(team)
-                    .Where(p => p)
+                    .Where(p => p && !p.IsBot && !p.IsReplay)
                     .Select(p => new PlayerInfo($"{p.SteamId}", $"#{p.Number} {p.Username}", team, p.Role == PlayerRole.Goalie))
                     .Where(p => !string.IsNullOrEmpty(p.SteamId))
                     .ToList();
