@@ -4011,11 +4011,11 @@ namespace oomtm450PuckMod_Ruleset {
                             if (Paused || Managers.Game.Phase != GamePhase.Play)
                                 break;
 
-                            KeyValuePair<string, object> extraMessageKvp = message.ElementAt(1);
-                            if (extraMessageKvp.Key != "duration")
+                            // The duration is read by name and can be a string or a number, depending on how the mod that sent the event built it.
+                            if (!message.TryGetValue("duration", out object durationObj) || durationObj == null || !int.TryParse(Convert.ToString(durationObj, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out int divingValue)) {
+                                Logging.LogError($"Dive event received without a valid duration for {value}.", ServerConfig);
                                 break;
-
-                            int divingValue = int.Parse((string)extraMessageKvp.Value);
+                            }
 
                             DateTime now = DateTime.UtcNow;
 
