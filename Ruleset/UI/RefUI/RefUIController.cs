@@ -45,6 +45,11 @@ namespace oomtm450PuckMod_Ruleset.UI.RefUI {
 
         private static float _menusClosedSince = -1f;
 
+        /// <summary>
+        /// Bool, true if a menu that can hand over to another menu has been open since the ref UI stepped aside, so the ref UI waits <see cref="RESUME_DELAY_SECONDS"/> before coming back.
+        /// </summary>
+        private static bool _resumeNeedsDelay = false;
+
         private static GameCameraType _lastCameraType = GameCameraType.None;
 
         private static bool _standaloneModWarningShown = false;
@@ -156,8 +161,14 @@ namespace oomtm450PuckMod_Ruleset.UI.RefUI {
             // Step aside while a Puck menu (Escape menu, scoreboard, settings...) is open, and come back once they're all closed.
             if (GameMenus.AnyOpen()) {
                 _menusClosedSince = -1f;
-                if (_uiManager.IsVisible)
+                if (_uiManager.IsVisible) {
                     _uiManager.Suspend();
+                    _resumeNeedsDelay = false;
+                }
+
+                // Only the menus that can hand over to another menu need the delay : after the scoreboard, the ref UI comes back at once.
+                if (GameMenus.AnyScreenOpen())
+                    _resumeNeedsDelay = true;
 
                 return; // The hotkeys do nothing while a game menu is open.
             }
@@ -166,7 +177,7 @@ namespace oomtm450PuckMod_Ruleset.UI.RefUI {
                 if (_menusClosedSince < 0f)
                     _menusClosedSince = Time.unscaledTime;
 
-                if (Time.unscaledTime - _menusClosedSince < RESUME_DELAY_SECONDS)
+                if (_resumeNeedsDelay && Time.unscaledTime - _menusClosedSince < RESUME_DELAY_SECONDS)
                     return;
 
                 _menusClosedSince = -1f;
