@@ -313,6 +313,10 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// Float, minimum y for a hit to be considered.
         /// </summary>
         public float JumpHeightMinimum { get; set; } = 0.044f;
+        /// <summary>
+        /// Float, maximum y for a diving player to be considered as having dived low (tripping) instead of having jumped.
+        /// </summary>
+        public float JumpHeightMinimumForDive { get; set; } = 0.1f;
 
         /// <summary>
         /// Bool, true if goalie interference is enabled.

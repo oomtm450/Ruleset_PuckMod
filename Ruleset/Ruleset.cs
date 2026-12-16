@@ -1052,8 +1052,10 @@ namespace oomtm450PuckMod_Ruleset {
                         bool isCurrentPlayerDiving = _dives.TryGetValue(currentPlayerSteamId, out DateTime otherPlayerHitDateTime) && otherPlayerHitDateTime > now;
 
                         // Dived low (not jumped). Used to call tripping instead of interference.
-                        bool hasLastPlayerDived = !hasLastPlayerJumped && isLastPlayerDiving;
-                        bool hasOtherPlayerDived = !hasCurrentPlayerJumped && isCurrentPlayerDiving;
+                        // A diving body tips over and sits higher than a standing one, so a dive has its own height limit.
+                        float jumpHeightMinimumForDive = ServerConfig.Penalty.JumpHeightMinimumForDive + ArenaOffsetY;
+                        bool hasLastPlayerDived = isLastPlayerDiving && lastPlayerHit.PlayerBody.transform.position.y <= jumpHeightMinimumForDive;
+                        bool hasOtherPlayerDived = isCurrentPlayerDiving && playerBody.transform.position.y <= jumpHeightMinimumForDive;
 
                         bool lastPlayerDidntTouchPuck = !_playersOnPuckTipIncludedTime.TryGetValue(lastPlayerHitSteamId, out var lastTouchTimePlayerHit) || (now - lastTouchTimePlayerHit.LastTouchTime).TotalMilliseconds > ServerConfig.Penalty.InterferenceMillisecondsThreshold;
                         bool currentPlayerDidntTouchPuck = !_playersOnPuckTipIncludedTime.TryGetValue(currentPlayerSteamId, out var lastTouchTimeOtherPlayerHit) || (now - lastTouchTimeOtherPlayerHit.LastTouchTime).TotalMilliseconds > ServerConfig.Penalty.InterferenceMillisecondsThreshold;
@@ -1093,14 +1095,6 @@ namespace oomtm450PuckMod_Ruleset {
 
                         if (hasOtherPlayerBeenHit && isCurrentPlayerDiving)
                             hasOtherPlayerBeenHit = false;
-
-                        // Used to tell from the logs why a dive into a player did or did not end up as a tripping penalty.
-                        if (isLastPlayerDiving || isCurrentPlayerDiving) {
-                            float jumpHeight = ServerConfig.Penalty.JumpHeightMinimum + ArenaOffsetY;
-                            Logging.LogDebug($"Collision with a diving player. Jump height : {jumpHeight.ToString(CultureInfo.InvariantCulture)}. " +
-                                $"{currentPlayerSteamId} : y {playerBody.transform.position.y.ToString(CultureInfo.InvariantCulture)}, diving {isCurrentPlayerDiving}, dived low {hasOtherPlayerDived}, fallen {playerBody.HasFallen}, slipped {playerBody.HasSlipped}, slipping {playerBody.IsSlipping}, sideways {playerBody.IsSideways}, hit {hasOtherPlayerBeenHit}. " +
-                                $"{lastPlayerHitSteamId} : y {lastPlayerHit.PlayerBody.transform.position.y.ToString(CultureInfo.InvariantCulture)}, diving {isLastPlayerDiving}, dived low {hasLastPlayerDived}, fallen {lastPlayerHit.PlayerBody.HasFallen}, slipped {lastPlayerHit.PlayerBody.HasSlipped}, slipping {lastPlayerHit.PlayerBody.IsSlipping}, sideways {lastPlayerHit.PlayerBody.IsSideways}, hit {hasLastPlayerBeenHit}.", ServerConfig);
-                        }
 
                         if (hasLastPlayerBeenHit) {
                             if (hasOtherPlayerDived)
@@ -4024,8 +4018,6 @@ namespace oomtm450PuckMod_Ruleset {
                                 Logging.LogError($"Dive event received without a valid duration for {value}.", ServerConfig);
                                 break;
                             }
-
-                            Logging.LogDebug($"Dive event received for {value}, duration {divingValue}.", ServerConfig);
 
                             DateTime now = DateTime.UtcNow;
 
