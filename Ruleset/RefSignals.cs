@@ -150,7 +150,8 @@ namespace oomtm450PuckMod_Ruleset {
                     Errors.Add($"Error in {nameof(GetSprites)}. {nameof(webRequest)}.{nameof(webRequest.result)} is not {nameof(UnityWebRequest.Result.Success)} ({fileUri.AbsoluteUri}).\n{webRequest.error}");
                 else {
                     try {
-                        string fileName = fileUri.LocalPath.Substring(fileUri.LocalPath.LastIndexOf('\\') + 1, fileUri.LocalPath.Length - fileUri.LocalPath.LastIndexOf('\\') - 1).Replace(IMAGE_EXTENSION, "");
+                        // Path.GetFileName handles the directory separator of the current OS ("\\" on Windows, "/" on Linux).
+                        string fileName = Path.GetFileName(fileUri.LocalPath).Replace(IMAGE_EXTENSION, "");
                         Texture2D texture = DownloadHandlerTexture.GetContent(webRequest);
 
                         GameObject _gameObject = new GameObject($"RefSignals_{team}Team_Images");

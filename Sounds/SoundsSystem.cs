@@ -314,7 +314,8 @@ namespace oomtm450PuckMod_Sounds {
                 return;
             }
 
-            string clipName = filePath.Substring(filePath.LastIndexOf('\\') + 1, filePath.Length - filePath.LastIndexOf('\\') - 1).Replace(SOUND_EXTENSION, "");
+            // Path.GetFileName handles the directory separator of the current OS ("\\" on Windows, "/" on Linux).
+            string clipName = Path.GetFileName(filePath).Replace(SOUND_EXTENSION, "");
 
             if (string.IsNullOrEmpty(clipName)) {
                 await Awaitable.NextFrameAsync(cancellationToken);
