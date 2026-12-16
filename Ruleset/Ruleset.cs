@@ -4011,13 +4011,50 @@ namespace oomtm450PuckMod_Ruleset {
                             if (Paused || Managers.Game.Phase != GamePhase.Play)
                                 break;
 
-                            // The duration is read by name and can be a string or a number, depending on the mod that sent the event.
+                            // The duration is read by name and can be a string or a number, depending on how the mod that sent the event built it.
                             if (!message.TryGetValue("duration", out object durationObj) || durationObj == null || !int.TryParse(Convert.ToString(durationObj, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out int divingValue)) {
                                 Logging.LogError($"Dive event received without a valid duration for {value}.", ServerConfig);
                                 break;
                             }
 
-                            RegisterDive(value, divingValue);
+                            DateTime now = DateTime.UtcNow;
+
+                            DateTime getUpTime;
+                            if (divingValue == int.MinValue)
+                                getUpTime = now + TimeSpan.FromMilliseconds(2000d);
+                            else if (divingValue == int.MaxValue)
+                                getUpTime = now + TimeSpan.FromMilliseconds(60000d);
+                            else
+                                getUpTime = now + TimeSpan.FromMilliseconds(divingValue);
+
+                            _dives.AddOrUpdate(value, getUpTime);
+
+                            if (!Logic)
+                                break;
+
+                            if (divingValue != int.MinValue && _playersLastSlipDateTime.TryGetValue(value, out DateTime playerLastSlipTime) && (now - playerLastSlipTime).TotalMilliseconds < ServerConfig.Penalty.EmbellishmentMillisecondsThreshold && (now - playerLastSlipTime).TotalMilliseconds > 50 && new System.Random().Next(0, ServerConfig.Penalty.EmbellishmentChancePercInverse) == 0) {
+                                Player penalizedPlayer = PlayerRegistry.GetPlayerBySteamId(value);
+                                if (penalizedPlayer != null && penalizedPlayer && penalizedPlayer.IsCharacterSpawned && !Codebase.PlayerFunc.IsGoalie(penalizedPlayer)) {
+                                    PenaltyModule.GivePenalty(PenaltyType.Embellishment, penalizedPlayer);
+
+                                    if (_playersWasLastHitWithoutPuckTime.TryGetValue(value, out (string SteamId, DateTime DateTime) playerWasHitBy) && (now - playerWasHitBy.DateTime).TotalMilliseconds < ServerConfig.Penalty.RoughingMillisecondsThreshold && new System.Random().Next(0, ServerConfig.Penalty.RoughingChancePercInverse) == 0) {
+                                        if (!PenaltyModule.PenalizedPlayers.TryGetValue(playerWasHitBy.SteamId, out LockList<Penalty> penaltyList) || penaltyList.Count == 0) {
+                                            Player roughingPenalizedPlayer = PlayerRegistry.GetPlayerBySteamId(playerWasHitBy.SteamId);
+                                            if (Codebase.PlayerFunc.IsPlayerPlaying(roughingPenalizedPlayer) && !Codebase.PlayerFunc.IsGoalie(roughingPenalizedPlayer))
+                                                PenaltyModule.GivePenalty(PenaltyType.Roughing, roughingPenalizedPlayer, value);
+                                        }
+                                    }
+
+                                    if (_playersWasLastChargedTime.TryGetValue(value, out (string SteamId, DateTime DateTime) playerWasChargedBy) && (now - playerWasChargedBy.DateTime).TotalMilliseconds < ServerConfig.Penalty.RoughingMillisecondsThreshold && new System.Random().Next(0, ServerConfig.Penalty.RoughingChancePercInverse) == 0) {
+                                        if (!PenaltyModule.PenalizedPlayers.TryGetValue(playerWasChargedBy.SteamId, out LockList<Penalty> penaltyList) || penaltyList.Count == 0) {
+                                            Player roughingPenalizedPlayer = PlayerRegistry.GetPlayerBySteamId(playerWasChargedBy.SteamId);
+                                            if (Codebase.PlayerFunc.IsPlayerPlaying(roughingPenalizedPlayer) && !Codebase.PlayerFunc.IsGoalie(roughingPenalizedPlayer))
+                                                PenaltyModule.GivePenalty(PenaltyType.Roughing, roughingPenalizedPlayer, value);
+                                        }
+                                    }
+                                }
+                            }
+
                             break;
 
                         case Codebase.Constants.GIVE_PENALTY_DATANAME: // SERVER-SIDE : Give a penalty requested by another mod.
@@ -4112,81 +4149,6 @@ namespace oomtm450PuckMod_Ruleset {
             }
             catch (Exception ex) {
                 Logging.LogError($"Error in {nameof(Event_OnClientStopped)}.\n{ex}", ClientConfig);
-            }
-        }
-
-        /// <summary>
-        /// Method that registers the dive of a player and gives the penalties tied to the start of a dive (embellishment and roughing).
-        /// Used by the dive event of other mods and by the slide of the game.
-        /// </summary>
-        /// <param name="playerSteamId">String, Steam Id of the player that dived.</param>
-        /// <param name="divingValue">Int, duration of the dive in milliseconds. int.MaxValue if the dive just started with no known end, int.MinValue if it just ended.</param>
-        private static void RegisterDive(string playerSteamId, int divingValue) {
-            DateTime now = DateTime.UtcNow;
-
-            DateTime getUpTime;
-            if (divingValue == int.MinValue)
-                getUpTime = now + TimeSpan.FromMilliseconds(2000d);
-            else if (divingValue == int.MaxValue)
-                getUpTime = now + TimeSpan.FromMilliseconds(60000d);
-            else
-                getUpTime = now + TimeSpan.FromMilliseconds(divingValue);
-
-            _dives.AddOrUpdate(playerSteamId, getUpTime);
-
-            if (!Logic)
-                return;
-
-            if (divingValue != int.MinValue && _playersLastSlipDateTime.TryGetValue(playerSteamId, out DateTime playerLastSlipTime) && (now - playerLastSlipTime).TotalMilliseconds < ServerConfig.Penalty.EmbellishmentMillisecondsThreshold && (now - playerLastSlipTime).TotalMilliseconds > 50 && new System.Random().Next(0, ServerConfig.Penalty.EmbellishmentChancePercInverse) == 0) {
-                Player penalizedPlayer = PlayerRegistry.GetPlayerBySteamId(playerSteamId);
-                if (penalizedPlayer != null && penalizedPlayer && penalizedPlayer.IsCharacterSpawned && !Codebase.PlayerFunc.IsGoalie(penalizedPlayer)) {
-                    PenaltyModule.GivePenalty(PenaltyType.Embellishment, penalizedPlayer);
-
-                    if (_playersWasLastHitWithoutPuckTime.TryGetValue(playerSteamId, out (string SteamId, DateTime DateTime) playerWasHitBy) && (now - playerWasHitBy.DateTime).TotalMilliseconds < ServerConfig.Penalty.RoughingMillisecondsThreshold && new System.Random().Next(0, ServerConfig.Penalty.RoughingChancePercInverse) == 0) {
-                        if (!PenaltyModule.PenalizedPlayers.TryGetValue(playerWasHitBy.SteamId, out LockList<Penalty> penaltyList) || penaltyList.Count == 0) {
-                            Player roughingPenalizedPlayer = PlayerRegistry.GetPlayerBySteamId(playerWasHitBy.SteamId);
-                            if (Codebase.PlayerFunc.IsPlayerPlaying(roughingPenalizedPlayer) && !Codebase.PlayerFunc.IsGoalie(roughingPenalizedPlayer))
-                                PenaltyModule.GivePenalty(PenaltyType.Roughing, roughingPenalizedPlayer, playerSteamId);
-                        }
-                    }
-
-                    if (_playersWasLastChargedTime.TryGetValue(playerSteamId, out (string SteamId, DateTime DateTime) playerWasChargedBy) && (now - playerWasChargedBy.DateTime).TotalMilliseconds < ServerConfig.Penalty.RoughingMillisecondsThreshold && new System.Random().Next(0, ServerConfig.Penalty.RoughingChancePercInverse) == 0) {
-                        if (!PenaltyModule.PenalizedPlayers.TryGetValue(playerWasChargedBy.SteamId, out LockList<Penalty> penaltyList) || penaltyList.Count == 0) {
-                            Player roughingPenalizedPlayer = PlayerRegistry.GetPlayerBySteamId(playerWasChargedBy.SteamId);
-                            if (Codebase.PlayerFunc.IsPlayerPlaying(roughingPenalizedPlayer) && !Codebase.PlayerFunc.IsGoalie(roughingPenalizedPlayer))
-                                PenaltyModule.GivePenalty(PenaltyType.Roughing, roughingPenalizedPlayer, playerSteamId);
-                        }
-                    }
-                }
-            }
-        }
-
-        /// <summary>
-        /// Method called when a player sliding status has changed on the server-side.
-        /// The slide of a skater is a dive : it is registered here so that tripping does not depend on the dive event of another mod.
-        /// Goalies are left out, since they slide all the time to make saves.
-        /// </summary>
-        /// <param name="message">PlayerBodyIsSlidingChanged, content of the event.</param>
-        public static void Event_Everyone_OnPlayerBodyIsSlidingChanged(PlayerBodyIsSlidingChanged message) {
-            if (NetworkManager.Singleton == null || !ServerFunc.IsDedicatedServer())
-                return;
-
-            try {
-                if (message.OldIsSliding == message.NewIsSliding || Paused || Managers.Game.Phase != GamePhase.Play)
-                    return;
-
-                PlayerBody playerBody = message.PlayerBody;
-                if (playerBody == null || !playerBody || !Codebase.PlayerFunc.IsPlayerPlaying(playerBody.Player) || Codebase.PlayerFunc.IsGoalie(playerBody.Player))
-                    return;
-
-                string playerSteamId = playerBody.Player.SteamId;
-                if (string.IsNullOrEmpty(playerSteamId))
-                    return;
-
-                RegisterDive(playerSteamId, message.NewIsSliding ? int.MaxValue : int.MinValue);
-            }
-            catch (Exception ex) {
-                Logging.LogError($"Error in {nameof(Event_Everyone_OnPlayerBodyIsSlidingChanged)}.\n{ex}", ServerConfig);
             }
         }
 
@@ -6051,7 +6013,6 @@ namespace oomtm450PuckMod_Ruleset {
                     EventManager.Subscribe<PlayerBodySpawned>(Event_Everyone_OnPlayerBodySpawned);
                     ModEvents.AddEventListener(nameof(Event_CompetitiveAdjustments_OnArenaSync), Event_CompetitiveAdjustments_OnArenaSync);
                     EventManager.Subscribe<PlayerBodyIsSprintingChanged>(Event_Everyone_OnPlayerBodyIsSprintingChanged);
-                    EventManager.Subscribe<PlayerBodyIsSlidingChanged>(Event_Everyone_OnPlayerBodyIsSlidingChanged);
                     EventManager.Subscribe<PlayerTeamChangeRequested>(Event_Server_OnPlayerRequestTeam);
 
                     if (ServerConfig.Faceoff.FreezeSkatersBeforeDrop || ServerConfig.Faceoff.FreezeGoaliesBeforeDrop) {
@@ -6136,7 +6097,6 @@ namespace oomtm450PuckMod_Ruleset {
                     EventManager.Unsubscribe<PlayerBodySpawned>(Event_Everyone_OnPlayerBodySpawned);
                     ModEvents.RemoveEventListener(nameof(Event_CompetitiveAdjustments_OnArenaSync), Event_CompetitiveAdjustments_OnArenaSync);
                     EventManager.Unsubscribe<PlayerBodyIsSprintingChanged>(Event_Everyone_OnPlayerBodyIsSprintingChanged);
-                    EventManager.Unsubscribe<PlayerBodyIsSlidingChanged>(Event_Everyone_OnPlayerBodyIsSlidingChanged);
                     EventManager.Unsubscribe<PlayerTeamChangeRequested>(Event_Server_OnPlayerRequestTeam);
                     NetworkManager.Singleton?.CustomMessagingManager?.UnregisterNamedMessageHandler(Constants.FROM_CLIENT_TO_SERVER);
                 }
