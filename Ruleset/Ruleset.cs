@@ -1094,6 +1094,14 @@ namespace oomtm450PuckMod_Ruleset {
                         if (hasOtherPlayerBeenHit && isCurrentPlayerDiving)
                             hasOtherPlayerBeenHit = false;
 
+                        // Used to tell from the logs why a dive into a player did or did not end up as a tripping penalty.
+                        if (isLastPlayerDiving || isCurrentPlayerDiving) {
+                            float jumpHeight = ServerConfig.Penalty.JumpHeightMinimum + ArenaOffsetY;
+                            Logging.LogDebug($"Collision with a diving player. Jump height : {jumpHeight.ToString(CultureInfo.InvariantCulture)}. " +
+                                $"{currentPlayerSteamId} : y {playerBody.transform.position.y.ToString(CultureInfo.InvariantCulture)}, diving {isCurrentPlayerDiving}, dived low {hasOtherPlayerDived}, fallen {playerBody.HasFallen}, slipped {playerBody.HasSlipped}, slipping {playerBody.IsSlipping}, sideways {playerBody.IsSideways}, hit {hasOtherPlayerBeenHit}. " +
+                                $"{lastPlayerHitSteamId} : y {lastPlayerHit.PlayerBody.transform.position.y.ToString(CultureInfo.InvariantCulture)}, diving {isLastPlayerDiving}, dived low {hasLastPlayerDived}, fallen {lastPlayerHit.PlayerBody.HasFallen}, slipped {lastPlayerHit.PlayerBody.HasSlipped}, slipping {lastPlayerHit.PlayerBody.IsSlipping}, sideways {lastPlayerHit.PlayerBody.IsSideways}, hit {hasLastPlayerBeenHit}.", ServerConfig);
+                        }
+
                         if (hasLastPlayerBeenHit) {
                             if (hasOtherPlayerDived)
                                 PenaltyModule.GivePenalty(PenaltyType.Tripping, playerBody.Player, lastPlayerHitSteamId);
@@ -4016,6 +4024,8 @@ namespace oomtm450PuckMod_Ruleset {
                                 Logging.LogError($"Dive event received without a valid duration for {value}.", ServerConfig);
                                 break;
                             }
+
+                            Logging.LogDebug($"Dive event received for {value}, duration {divingValue}.", ServerConfig);
 
                             DateTime now = DateTime.UtcNow;
 
