@@ -1,5 +1,5 @@
-﻿using oomtm450PuckMod_Ruleset.UI.RefUI.Game;
-using oomtm450PuckMod_Ruleset.UI.RefUI.Components;
+﻿using oomtm450PuckMod_Ruleset.UI.RefUI.Components;
+using oomtm450PuckMod_Ruleset.UI.RefUI.Game;
 using System.Collections.Generic;
 using System.Linq;
 

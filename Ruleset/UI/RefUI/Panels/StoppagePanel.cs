@@ -1,5 +1,5 @@
-﻿using oomtm450PuckMod_Ruleset.UI.RefUI.Game;
-using oomtm450PuckMod_Ruleset.UI.RefUI.Components;
+﻿using oomtm450PuckMod_Ruleset.UI.RefUI.Components;
+using oomtm450PuckMod_Ruleset.UI.RefUI.Game;
 using UnityEngine.UIElements;
 
 namespace oomtm450PuckMod_Ruleset.UI.RefUI.Panels {
