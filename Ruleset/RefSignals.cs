@@ -42,6 +42,11 @@ namespace oomtm450PuckMod_Ruleset {
         private const string SIGNAL_LABEL = REF_SIGNAL + "label";
         internal const string SIGNAL_LABEL_BLUE = SIGNAL_LABEL + BLUE;
         internal const string SIGNAL_LABEL_RED = SIGNAL_LABEL + RED;
+
+        /// <summary>
+        /// Const string, data name of the random seed that the server sends just before every ref signal, so that every client picks the same random ref sound.
+        /// </summary>
+        internal const string SIGNAL_SEED = REF_SIGNAL + "seed";
         /// <summary>
         /// Char, separator between the signal and the label in the data of a signal label.
         /// </summary>
