@@ -1,4 +1,7 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
 
 namespace oomtm450PuckMod_Ruleset.UI.RefUI.Game {
     /// <summary>Who the victim of a penalty is.</summary>
@@ -34,20 +37,36 @@ namespace oomtm450PuckMod_Ruleset.UI.RefUI.Game {
         }
     }
 
-    /// <summary>Registry of the penalties a referee can give, in the order they appear in the penalty menu.</summary>
+    /// <summary>
+    /// Put on a <see cref="PenaltyType"/> member to show it in the ref UI penalty menu.
+    /// The label comes from the member's Description (see <see cref="EnumExtensions.GetDescription"/>).
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Field, AllowMultiple = false)]
+    public sealed class RefMenuPenaltyAttribute : Attribute {
+        /// <summary>Code of the /pen command.</summary>
+        public string Code { get; }
+        public VictimKind Victim { get; }
+
+        public RefMenuPenaltyAttribute(string code, VictimKind victim) {
+            Code = code;
+            Victim = victim;
+        }
+    }
+
+    /// <summary>
+    /// Registry of the penalties a referee can give, built from the <see cref="PenaltyType"/> members
+    /// that have a <see cref="RefMenuPenaltyAttribute"/>, in the order they are declared in the enum.
+    /// </summary>
     public static class PenaltyDefinitions {
-        public static readonly IReadOnlyList<PenaltyDefinition> All = new[] {
-            new PenaltyDefinition(PenaltyType.Interference, "Interference", "int", VictimKind.ChosenPlayer),
-            new PenaltyDefinition(PenaltyType.GoalieInterference, "Goalie interference", "gint", VictimKind.OpposingGoalie),
-            new PenaltyDefinition(PenaltyType.DelayOfGame, "Delay of game", "dog", VictimKind.None),
-            new PenaltyDefinition(PenaltyType.Tripping, "Tripping", "trip", VictimKind.ChosenPlayer),
-            new PenaltyDefinition(PenaltyType.Embellishment, "Embellishment", "embel", VictimKind.None),
-            new PenaltyDefinition(PenaltyType.FaceoffViolation, "Faceoff violation", "foff", VictimKind.None),
-            new PenaltyDefinition(PenaltyType.Roughing, "Roughing", "rough", VictimKind.ChosenPlayer),
-            new PenaltyDefinition(PenaltyType.Charging, "Charging", "charge", VictimKind.ChosenPlayer),
-            new PenaltyDefinition(PenaltyType.Slashing, "Slashing", "slash", VictimKind.ChosenPlayer),
-            new PenaltyDefinition(PenaltyType.HighStick, "High stick", "hs", VictimKind.ChosenPlayer),
-            new PenaltyDefinition(PenaltyType.Hooking, "Hooking", "hook", VictimKind.ChosenPlayer),
-        };
+        public static readonly IReadOnlyList<PenaltyDefinition> All = Build();
+
+        private static IReadOnlyList<PenaltyDefinition> Build() {
+            return Enum.GetValues(typeof(PenaltyType))
+                .Cast<PenaltyType>()
+                .Select(type => new { Type = type, Attribute = typeof(PenaltyType).GetField(type.ToString()).GetCustomAttribute<RefMenuPenaltyAttribute>() })
+                .Where(x => x.Attribute != null)
+                .Select(x => new PenaltyDefinition(x.Type, x.Type.GetDescription("ToString"), x.Attribute.Code, x.Attribute.Victim))
+                .ToList();
+        }
     }
 }
