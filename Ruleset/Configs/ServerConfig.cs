@@ -330,7 +330,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Int, time for a late slip/fall to be considered as interference against the opposing player.
         /// </summary>
-        public int LateInterferenceTimeThreshold { get; set; } = 500;
+        public int LateInterferenceTimeThreshold { get; set; } = 600;
 
         /// <summary>
         /// Bool, true if delay of game is enabled and the invisible wall has to be lowered.
