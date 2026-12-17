@@ -44,9 +44,9 @@ namespace oomtm450PuckMod_Ruleset {
         internal const string SIGNAL_LABEL_RED = SIGNAL_LABEL + RED;
 
         /// <summary>
-        /// Const string, data name of the random seed that the server sends just before every ref signal, so that every client picks the same random ref sound.
+        /// Char, separator between the signal and the seed of its ref sound in the data of a signal, like the music.
         /// </summary>
-        internal const string SIGNAL_SEED = REF_SIGNAL + "seed";
+        internal const char SIGNAL_SEED_SEPARATOR = ';';
         /// <summary>
         /// Char, separator between the signal and the label in the data of a signal label.
         /// </summary>
@@ -398,6 +398,34 @@ namespace oomtm450PuckMod_Ruleset {
             if (team == PlayerTeam.Blue)
                 return SIGNAL_LABEL_BLUE;
             return SIGNAL_LABEL_RED;
+        }
+
+        /// <summary>
+        /// Function that formats the data of a signal with the seed of its ref sound.
+        /// </summary>
+        /// <param name="signal">String, name of the signal.</param>
+        /// <param name="seed">Int, seed to pick the random ref sound.</param>
+        /// <returns>String, data to send.</returns>
+        internal static string FormatSignalData(string signal, int seed) {
+            return signal + SIGNAL_SEED_SEPARATOR + seed;
+        }
+
+        /// <summary>
+        /// Function that splits the data of a signal into the name of the signal and the seed of its ref sound.
+        /// </summary>
+        /// <param name="dataStr">String, received data.</param>
+        /// <returns>Signal and seed, the seed is null if there is none (older server version).</returns>
+        internal static (string Signal, int? Seed) ParseSignalData(string dataStr) {
+            if (string.IsNullOrEmpty(dataStr))
+                return (dataStr, null);
+
+            int separatorIndex = dataStr.IndexOf(SIGNAL_SEED_SEPARATOR);
+            if (separatorIndex == -1)
+                return (dataStr, null);
+
+            if (int.TryParse(dataStr.Substring(separatorIndex + 1), out int seed))
+                return (dataStr.Substring(0, separatorIndex), seed);
+            return (dataStr.Substring(0, separatorIndex), null);
         }
 
         /// <summary>
