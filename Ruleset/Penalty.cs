@@ -374,6 +374,22 @@ namespace oomtm450PuckMod_Ruleset {
         }
 
         internal static bool GivePenalty(PenaltyType penaltyType, Player penalizedPlayer, string receivingPlayerSteamId = "", Player referee = null) {
+            bool penaltyGiven = TryGivePenalty(penaltyType, penalizedPlayer, receivingPlayerSteamId, referee);
+
+            // Used to tell from the logs that a penalty was detected but not given (penalty turned off, player already penalized, not enough players, etc.).
+            if (!penaltyGiven)
+                Logging.LogDebug($"Penalty {penaltyType} detected but not given : {_penaltyRefusalReason}.", Ruleset.ServerConfig);
+
+            return penaltyGiven;
+        }
+
+        /// <summary>
+        /// String, reason why the last penalty was not given. Used for the logs.
+        /// </summary>
+        private static string _penaltyRefusalReason = "";
+
+        private static bool TryGivePenalty(PenaltyType penaltyType, Player penalizedPlayer, string receivingPlayerSteamId, Player referee) {
+            _penaltyRefusalReason = "the penalized player is not valid";
             string penalizedPlayerSteamId;
 
             try {
@@ -391,13 +407,18 @@ namespace oomtm450PuckMod_Ruleset {
                 PenalizedPlayers.Add(penalizedPlayerSteamId, penaltyList);
             }
 
-            if (penaltyList.Count == Ruleset.ServerConfig.Penalty.MaxPenaltiesCountPerPlayer)
+            if (penaltyList.Count == Ruleset.ServerConfig.Penalty.MaxPenaltiesCountPerPlayer) {
+                _penaltyRefusalReason = $"the player already has {penaltyList.Count} penalties (MaxPenaltiesCountPerPlayer)";
                 return false;
+            }
 
             if (referee == null) {
-                if (penaltyList.Any(x => x.CurrentPenalty))
+                if (penaltyList.Any(x => x.CurrentPenalty)) {
+                    _penaltyRefusalReason = "the player is already serving a penalty";
                     return false;
+                }
 
+                _penaltyRefusalReason = "this penalty is turned off in the server config";
                 if (!Ruleset.ServerConfig.Penalty.Interference && (penaltyType == PenaltyType.Interference || penaltyType == PenaltyType.Tripping))
                     return false;
                 if (!Ruleset.ServerConfig.Penalty.GoalieInterference && penaltyType == PenaltyType.GoalieInterference)
@@ -422,10 +443,13 @@ namespace oomtm450PuckMod_Ruleset {
 
             List<Player> teamPlayers = PlayerRegistry.GetPlayersByTeam(penalizedPlayer.Team).Where(x => !Codebase.PlayerFunc.IsGoalie(x)).ToList();
 
-            if (teamPlayers.Count < Ruleset.ServerConfig.Penalty.MaximumPenaltyImmunedPlayersCountPerTeam)
+            if (teamPlayers.Count < Ruleset.ServerConfig.Penalty.MaximumPenaltyImmunedPlayersCountPerTeam) {
+                _penaltyRefusalReason = $"the team of the player has {teamPlayers.Count} skaters, less than MaximumPenaltyImmunedPlayersCountPerTeam ({Ruleset.ServerConfig.Penalty.MaximumPenaltyImmunedPlayersCountPerTeam})";
                 return false;
+            }
 
             DateTime now = DateTime.UtcNow;
+            _penaltyRefusalReason = "the same player was already called for a penalty of that kind on the same opponent in the last 4 seconds";
             if (!string.IsNullOrEmpty(receivingPlayerSteamId)) {
                 List<Penalty> allPenalties = GetAllPenalties();
                 if (allPenalties.Where(x => x.Team == penalizedPlayer.Team && x.PenaltyType == penaltyType && x.ReceivingPlayerSteamId == receivingPlayerSteamId).Any(x => (now - x.PenaltyDateTime).TotalMilliseconds < 4000)) // TODO : Config.
@@ -441,6 +465,7 @@ namespace oomtm450PuckMod_Ruleset {
                     return false;
             }
 
+            _penaltyRefusalReason = "the team has too many penalized players (MaxPenalizedPlayersPerTeam or MaximumPenaltyImmunedPlayersCountPerTeam) and no shorter penalty can be removed";
             if ((((penalizedPlayer.Team == PlayerTeam.Blue && PenalizedPlayersCountBlueTeam >= Ruleset.ServerConfig.Penalty.MaxPenalizedPlayersPerTeam) ||
                 (penalizedPlayer.Team == PlayerTeam.Red && PenalizedPlayersCountRedTeam >= Ruleset.ServerConfig.Penalty.MaxPenalizedPlayersPerTeam)) && penaltyList.Count == 0) ||
                 (teamPlayers.Count(x => !PenalizedPlayers.TryGetValue(x.SteamId, out LockList<Penalty> penalties) || penalties.Count == 0) < Ruleset.ServerConfig.Penalty.MaximumPenaltyImmunedPlayersCountPerTeam)) {
@@ -496,8 +521,10 @@ namespace oomtm450PuckMod_Ruleset {
                     possiblePlayersToPenalize.Add(teamPlayer);
                 }
 
-                if (possiblePlayersToPenalize.Count == 0)
+                if (possiblePlayersToPenalize.Count == 0) {
+                    _penaltyRefusalReason = "no skater can serve the penalty of the goalie";
                     return false;
+                }
 
                 if (possiblePlayersToPenalize.Count == 1)
                     penalizedPlayer = possiblePlayersToPenalize.First();

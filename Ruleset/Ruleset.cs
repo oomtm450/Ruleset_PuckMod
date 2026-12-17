@@ -462,6 +462,11 @@ namespace oomtm450PuckMod_Ruleset {
 
         private static readonly LockDictionary<string, (string ByPlayerSteamId, DateTime DateTime)> _playersWasLastDivedIntoTime = new LockDictionary<string, (string, DateTime)>();
 
+        /// <summary>
+        /// TEMPORARY : LockDictionary of string and DateTime, time of the dive into a player (Steam Id) that was last logged. Used for the logs.
+        /// </summary>
+        private static readonly LockDictionary<string, DateTime> _lateTrippingLoggedDateTime = new LockDictionary<string, DateTime>();
+
         private static readonly LockDictionary<string, (string ByPlayerSteamId, DateTime DateTime)> _playersWasLastHitWithoutPuckTime = new LockDictionary<string, (string, DateTime)>();
 
         private static readonly LockDictionary<string, (string ByPlayerSteamId, DateTime DateTime)> _playersWasLastRanIntoWithoutPuckTime = new LockDictionary<string, (string, DateTime)>();
@@ -1124,6 +1129,13 @@ namespace oomtm450PuckMod_Ruleset {
 
                         if (hasOtherPlayerBeenHit && isCurrentPlayerDiving)
                             hasOtherPlayerBeenHit = false;
+
+                        // TEMPORARY : used to tell from the logs why a dive into a player did or did not end up as a tripping penalty.
+                        if (isLastPlayerDiving || isCurrentPlayerDiving) {
+                            Logging.LogDebug($"Collision with a diving player. Force : {force.ToString(CultureInfo.InvariantCulture)}. Max height for a dive : {jumpHeightMinimumForDive.ToString(CultureInfo.InvariantCulture)}. " +
+                                $"{currentPlayerSteamId} : y {playerBody.transform.position.y.ToString(CultureInfo.InvariantCulture)}, diving {isCurrentPlayerDiving}, dived low {hasOtherPlayerDived}, fallen {playerBody.HasFallen}, slipped {playerBody.HasSlipped}, slipping {playerBody.IsSlipping}, sideways {playerBody.IsSideways}, slipped in the last {ServerConfig.Penalty.InterferenceOnSamePlayerMillisecondsThreshold} ms {_playersLastSlipDateTime.TryGetValue(currentPlayerSteamId, out DateTime currentPlayerSlipTimeForLogs) && (now - currentPlayerSlipTimeForLogs).TotalMilliseconds <= ServerConfig.Penalty.InterferenceOnSamePlayerMillisecondsThreshold}, hit {hasOtherPlayerBeenHit}. " +
+                                $"{lastPlayerHitSteamId} : y {lastPlayerHit.PlayerBody.transform.position.y.ToString(CultureInfo.InvariantCulture)}, diving {isLastPlayerDiving}, dived low {hasLastPlayerDived}, fallen {lastPlayerHit.PlayerBody.HasFallen}, slipped {lastPlayerHit.PlayerBody.HasSlipped}, slipping {lastPlayerHit.PlayerBody.IsSlipping}, sideways {lastPlayerHit.PlayerBody.IsSideways}, slipped in the last {ServerConfig.Penalty.InterferenceOnSamePlayerMillisecondsThreshold} ms {_playersLastSlipDateTime.TryGetValue(lastPlayerHitSteamId, out DateTime lastPlayerSlipTimeForLogs) && (now - lastPlayerSlipTimeForLogs).TotalMilliseconds <= ServerConfig.Penalty.InterferenceOnSamePlayerMillisecondsThreshold}, hit {hasLastPlayerBeenHit}.", ServerConfig);
+                        }
 
                         if (hasLastPlayerBeenHit) {
                             if (hasOtherPlayerDived)
@@ -2417,6 +2429,13 @@ namespace oomtm450PuckMod_Ruleset {
                         if ((player.PlayerBody.HasFallen || player.PlayerBody.HasSlipped || player.PlayerBody.IsSlipping || player.PlayerBody.IsSideways || player.PlayerBody.HasSlipped) && (!_dives.TryGetValue(playerSteamId, out DateTime playerDiveDateTime) || playerDiveDateTime < now)) {
                             if (player.PlayerBody.IsSlipping || player.PlayerBody.HasSlipped)
                                 _playersLastSlipDateTime.AddOrUpdate(playerSteamId, now);
+
+                            // TEMPORARY : used to tell from the logs how long after a dive into him a player fell, compared to the time limit of a late tripping. Logged once per dive.
+                            if (_playersWasLastDivedIntoTime.TryGetValue(playerSteamId, out var playerWasLastDivedIntoForLogs) && (now - playerWasLastDivedIntoForLogs.DateTime).TotalMilliseconds < 5000
+                                && (!_lateTrippingLoggedDateTime.TryGetValue(playerSteamId, out DateTime lateTrippingLoggedDateTime) || lateTrippingLoggedDateTime != playerWasLastDivedIntoForLogs.DateTime)) {
+                                _lateTrippingLoggedDateTime.AddOrUpdate(playerSteamId, playerWasLastDivedIntoForLogs.DateTime);
+                                Logging.LogDebug($"Player {playerSteamId} fell {((long)(now - playerWasLastDivedIntoForLogs.DateTime).TotalMilliseconds)} ms after {playerWasLastDivedIntoForLogs.ByPlayerSteamId} dived into him. Time limit for a late tripping : {ServerConfig.Penalty.LateInterferenceTimeThreshold} ms.", ServerConfig);
+                            }
 
                             // Late tripping.
                             if (_playersWasLastDivedIntoTime.TryGetValue(playerSteamId, out var playerWasLastDivedInto) && playerWasLastDivedInto.DateTime + TimeSpan.FromMilliseconds(ServerConfig.Penalty.LateInterferenceTimeThreshold) > now) {
@@ -4047,6 +4066,9 @@ namespace oomtm450PuckMod_Ruleset {
                                 Logging.LogError($"Dive event received without a valid duration for {value}.", ServerConfig);
                                 break;
                             }
+
+                            // TEMPORARY : used to tell from the logs that the dive event arrives.
+                            Logging.LogDebug($"Dive event received for {value}, duration {divingValue}.", ServerConfig);
 
                             DateTime now = DateTime.UtcNow;
 
