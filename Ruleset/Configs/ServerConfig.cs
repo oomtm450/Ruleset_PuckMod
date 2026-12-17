@@ -674,7 +674,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Bool, true if a goalie gets out of his crease cancels an icing for the other team.
         /// </summary>
-        public bool GoalieOutOfCreaseCancelsIcing { get; set; } = false;
+        public bool GoalieOutOfCreaseCancelsIcing { get; set; } = true;
 
         /// <summary>
         /// Bool, true if a skater camping behind his hashmarks cancels an icing for the other team.
@@ -745,7 +745,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Bool, true to make only jumping high stick a hand pass situation.
         /// </summary>
-        public bool HandPassWhileJumpingOnly { get; set; } = true;
+        public bool HandPassWhileJumpingOnly { get; set; } = false;
 
         #region Constructors
         /// <summary>
