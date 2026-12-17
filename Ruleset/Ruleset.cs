@@ -5508,7 +5508,7 @@ namespace oomtm450PuckMod_Ruleset {
         }
 
         private static void PlayRefSoundPendingNow(string dataStr, PlayerTeam team, int? seed = null) {
-            if (Managers.Game.Phase != GamePhase.Play || Paused || !Logic)
+            if (Managers.Game.Phase != GamePhase.Play)
                 return;
 
             if (dataStr == RefSignals.OFFSIDE_LINESMAN && !IsPuckInOffsideHalf(team))
@@ -5548,7 +5548,7 @@ namespace oomtm450PuckMod_Ruleset {
             if (!_refSoundsPendingPlayed.Remove(dataStr + (team == PlayerTeam.Blue ? "b" : "r")))
                 return;
 
-            if (Managers.Game.Phase != GamePhase.Play || Paused || !Logic)
+            if (Managers.Game.Phase != GamePhase.Play)
                 return;
 
             if (dataStr == RefSignals.OFFSIDE_LINESMAN && !IsPuckInOffsideHalf(team))
