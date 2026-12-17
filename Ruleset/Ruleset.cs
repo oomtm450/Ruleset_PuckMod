@@ -93,11 +93,23 @@ namespace oomtm450PuckMod_Ruleset {
 
         private const int HARDCODED_SEED = 450;
 
-        private const int OFFSIDE_PENDING_AUDIO_COUNT = 12;
-        private const int OFFSIDE_CANCELLED_AUDIO_COUNT = 12;
+        /// <summary>
+        /// Const string, name of the directory of the sounds in the content of the mod.
+        /// </summary>
+        private const string SOUNDS_DIRECTORY_NAME = "sounds";
 
-        private const int ICING_PENDING_AUDIO_COUNT = 12;
-        private const int ICING_CANCELLED_AUDIO_COUNT = 18;
+        /// <summary>
+        /// Const string, extension of the sound files.
+        /// </summary>
+        private const string SOUND_EXTENSION = ".ogg";
+
+        // Prefixes of the ref sounds. The files are named with the prefix followed by a number (icing_on_1.ogg, icing_on_2.ogg, etc.).
+        // The number of sounds of each prefix is counted from the files of the sounds directory.
+        private const string OFFSIDE_PENDING_AUDIO_PREFIX = "offside_on_";
+        private const string OFFSIDE_CANCELLED_AUDIO_PREFIX = "offside_off_";
+
+        private const string ICING_PENDING_AUDIO_PREFIX = "icing_on_";
+        private const string ICING_CANCELLED_AUDIO_PREFIX = "icing_off_";
 
         internal const string REF_UI_DEFAULT_KEY = "F7";
 
@@ -160,6 +172,12 @@ namespace oomtm450PuckMod_Ruleset {
         /// A cancelled sound is only played if its pending sound was played.
         /// </summary>
         private static readonly HashSet<string> _refSoundsPendingPlayed = new HashSet<string>();
+
+        /// <summary>
+        /// Dictionary of string and list of int, numbers of the ref sound files found in the sounds directory for each prefix, in ascending order.
+        /// Filled the first time that a sound of the prefix is picked.
+        /// </summary>
+        private static readonly Dictionary<string, List<int>> _refSoundNumbers = new Dictionary<string, List<int>>();
 
         /// <summary>
         /// Bool, true if glass barriers have been lowered.
@@ -4710,7 +4728,7 @@ namespace oomtm450PuckMod_Ruleset {
                             break;
 
                         NetworkCommunication.SendData(Constants.MOD_NAME + "_" + nameof(MOD_VERSION), MOD_VERSION, clientId, Constants.FROM_SERVER_TO_CLIENT, ServerConfig);
-                        NetworkCommunication.SendData(SoundsSystem.LOAD_EXTRA_SOUNDS, SystemFunc.GetModContentPath("sounds"),
+                        NetworkCommunication.SendData(SoundsSystem.LOAD_EXTRA_SOUNDS, SystemFunc.GetModContentPath(SOUNDS_DIRECTORY_NAME),
                             clientId, Codebase.Constants.SOUNDS_FROM_SERVER_TO_CLIENT, ServerConfig);
                         break;
 
@@ -5497,6 +5515,61 @@ namespace oomtm450PuckMod_Ruleset {
             return _refSoundsRNG[team];
         }
 
+        /// <summary>
+        /// Function that returns the numbers of the ref sound files of a prefix that are in the sounds directory of the mod.
+        /// The directory is read once per prefix, then the result is reused.
+        /// </summary>
+        /// <param name="prefix">String, prefix of the ref sounds (icing_on_, offside_off_, etc.).</param>
+        /// <returns>List of int, numbers of the sounds found in ascending order. Empty if there is none.</returns>
+        private static List<int> GetRefSoundNumbers(string prefix) {
+            lock (_refSoundNumbers) {
+                if (_refSoundNumbers.TryGetValue(prefix, out List<int> cachedNumbers))
+                    return cachedNumbers;
+
+                List<int> numbers = new List<int>();
+                try {
+                    string path = SystemFunc.GetModContentPath(SOUNDS_DIRECTORY_NAME);
+                    if (System.IO.Directory.Exists(path)) {
+                        foreach (string file in System.IO.Directory.GetFiles(path, prefix + "*" + SOUND_EXTENSION, System.IO.SearchOption.AllDirectories)) {
+                            string fileName = System.IO.Path.GetFileNameWithoutExtension(file);
+                            if (fileName.Length > prefix.Length &&
+                                int.TryParse(fileName.Substring(prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out int number) &&
+                                !numbers.Contains(number))
+                                numbers.Add(number);
+                        }
+
+                        numbers.Sort();
+                    }
+
+                    if (numbers.Count == 0)
+                        Logging.LogError($"No ref sound \"{prefix}*{SOUND_EXTENSION}\" found in \"{path}\".", ServerConfig);
+                }
+                catch (Exception ex) {
+                    Logging.LogError($"Error in {nameof(GetRefSoundNumbers)}.\n{ex}", ServerConfig);
+                }
+
+                // Only keep the result if sounds were found, so the directory is read again next time if it was missing or empty.
+                if (numbers.Count != 0)
+                    _refSoundNumbers.Add(prefix, numbers);
+
+                return numbers;
+            }
+        }
+
+        /// <summary>
+        /// Function that picks a random ref sound of a prefix from the files that are in the sounds directory of the mod.
+        /// </summary>
+        /// <param name="prefix">String, prefix of the ref sounds (icing_on_, offside_off_, etc.).</param>
+        /// <param name="rng">Random, random of the team used to pick the sound.</param>
+        /// <returns>String, name of the sound, or an empty string if there is no sound for the prefix.</returns>
+        private static string GetRandomRefSound(string prefix, System.Random rng) {
+            List<int> numbers = GetRefSoundNumbers(prefix);
+            if (numbers.Count == 0)
+                return "";
+
+            return prefix + numbers[rng.Next(0, numbers.Count)].ToString(CultureInfo.InvariantCulture);
+        }
+
         private static void PlayRefSoundPending(string dataStr, PlayerTeam team, int? seed = null) {
             RefSoundDelayer.Schedule(dataStr + (team == PlayerTeam.Blue ? "b" : "r"), true,
                 () => PlayRefSoundPendingNow(dataStr, team, seed));
@@ -5518,11 +5591,11 @@ namespace oomtm450PuckMod_Ruleset {
             string refCallSound = "";
             switch (dataStr) {
                 case RefSignals.ICING_LINESMAN:
-                    refCallSound = $"icing_on_{rng.Next(1, ICING_PENDING_AUDIO_COUNT + 1)}";
+                    refCallSound = GetRandomRefSound(ICING_PENDING_AUDIO_PREFIX, rng);
                     break;
 
                 case RefSignals.OFFSIDE_LINESMAN:
-                    refCallSound = $"offside_on_{rng.Next(1, OFFSIDE_PENDING_AUDIO_COUNT + 1)}";
+                    refCallSound = GetRandomRefSound(OFFSIDE_PENDING_AUDIO_PREFIX, rng);
                     break;
             }
 
@@ -5558,11 +5631,11 @@ namespace oomtm450PuckMod_Ruleset {
             string refCallSound = "";
             switch (dataStr) {
                 case RefSignals.ICING_LINESMAN:
-                    refCallSound = $"icing_off_{rng.Next(1, ICING_CANCELLED_AUDIO_COUNT + 1)}";
+                    refCallSound = GetRandomRefSound(ICING_CANCELLED_AUDIO_PREFIX, rng);
                     break;
 
                 case RefSignals.OFFSIDE_LINESMAN:
-                    refCallSound = $"offside_off_{rng.Next(1, OFFSIDE_CANCELLED_AUDIO_COUNT + 1)}";
+                    refCallSound = GetRandomRefSound(OFFSIDE_CANCELLED_AUDIO_PREFIX, rng);
                     break;
             }
 
