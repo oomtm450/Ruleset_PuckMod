@@ -316,7 +316,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Float, maximum y for a diving player to be considered as having dived low (tripping) instead of having jumped.
         /// </summary>
-        public float JumpHeightMinimumForDive { get; set; } = 0.1f;
+        public float JumpHeightMinimumForDive { get; set; } = 0.2f;
 
         /// <summary>
         /// Bool, true if goalie interference is enabled.
