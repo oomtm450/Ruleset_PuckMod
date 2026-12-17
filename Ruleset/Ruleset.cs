@@ -142,7 +142,22 @@ namespace oomtm450PuckMod_Ruleset {
         /// </summary>
         private static bool _harmonyPatched = false;
 
-        private static readonly System.Random _refSoundsRNG = new System.Random(HARDCODED_SEED); // TODO : Get a seed from the server to have same ref sounds.
+        /// <summary>
+        /// Dictionary of PlayerTeam and Random, client-side random of each team used to pick the ref sounds.
+        /// Reseeded with the seed that the server sends with every ref signal of the team, so that every client picks the same sound.
+        /// </summary>
+        private static readonly Dictionary<PlayerTeam, System.Random> _refSoundsRNG = new Dictionary<PlayerTeam, System.Random> {
+            { PlayerTeam.Blue, new System.Random(HARDCODED_SEED) },
+            { PlayerTeam.Red, new System.Random(HARDCODED_SEED + 1) },
+        };
+
+        /// <summary>
+        /// Dictionary of PlayerTeam and Random, server-side random of each team used to generate the seed sent with every ref signal of the team.
+        /// </summary>
+        private static readonly Dictionary<PlayerTeam, System.Random> _refSignalSeedRNG = new Dictionary<PlayerTeam, System.Random> {
+            { PlayerTeam.Blue, new System.Random() },
+            { PlayerTeam.Red, new System.Random(Guid.NewGuid().GetHashCode()) },
+        };
 
         /// <summary>
         /// HashSet of string, keys (signal + team) of the ref calls whose pending sound was actually played.
@@ -3229,7 +3244,7 @@ namespace oomtm450PuckMod_Ruleset {
             else
                 return;
 
-            NetworkCommunication.SendDataToAll(RefSignals.GetSignalConstant(active, team), signal, Constants.FROM_SERVER_TO_CLIENT, ServerConfig);
+            SendRefSignal(RefSignals.GetSignalConstant(active, team), signal);
             SendChat(rule, team, !active, !active);
         }
 
@@ -3643,7 +3658,7 @@ namespace oomtm450PuckMod_Ruleset {
                     NetworkCommunication.SendDataToAll(RefSignals.GetSignalLabelConstant(dataName == RefSignals.SHOW_SIGNAL_BLUE ? PlayerTeam.Blue : PlayerTeam.Red),
                         RefSignals.FormatSignalLabel(dataStr, signalLabel), Constants.FROM_SERVER_TO_CLIENT, ServerConfig);
                 }
-                NetworkCommunication.SendDataToAll(dataName, dataStr, Constants.FROM_SERVER_TO_CLIENT, ServerConfig);
+                SendRefSignal(dataName, dataStr);
             }
 
             try {
@@ -4524,6 +4539,16 @@ namespace oomtm450PuckMod_Ruleset {
                 if (string.IsNullOrEmpty(dataStr))
                     return;
 
+                int? refSignalSeed = null;
+                switch (dataName) {
+                    case RefSignals.SHOW_SIGNAL_BLUE:
+                    case RefSignals.STOP_SIGNAL_BLUE:
+                    case RefSignals.SHOW_SIGNAL_RED:
+                    case RefSignals.STOP_SIGNAL_RED: // CLIENT-SIDE : The seed of the ref sound is sent with the signal ("signal;seed"), like the music.
+                        (dataStr, refSignalSeed) = RefSignals.ParseSignalData(dataStr);
+                        break;
+                }
+
                 switch (dataName) {
                     case Constants.MOD_NAME + "_" + nameof(MOD_VERSION): // CLIENT-SIDE : Mod version check, kick if client and server versions are not the same.
                         _serverHasResponded = true;
@@ -4554,7 +4579,7 @@ namespace oomtm450PuckMod_Ruleset {
                                 _refSignalsBlueTeam.ShowSignal(dataStr);
 
                             if (ClientConfig.RefereeSounds)
-                                PlayRefSoundPending(dataStr, PlayerTeam.Blue);
+                                PlayRefSoundPending(dataStr, PlayerTeam.Blue, refSignalSeed);
                         }
                         break;
 
@@ -4562,7 +4587,7 @@ namespace oomtm450PuckMod_Ruleset {
                         StopBlueRefSignals(dataStr);
 
                         if (ClientConfig.RefereeSounds)
-                            PlayRefSoundCancelled(dataStr, PlayerTeam.Blue);
+                            PlayRefSoundCancelled(dataStr, PlayerTeam.Blue, refSignalSeed);
                         break;
 
                     case RefSignals.SHOW_SIGNAL_RED: // CLIENT-SIDE : Show red team ref signal in the UI.
@@ -4581,14 +4606,14 @@ namespace oomtm450PuckMod_Ruleset {
                                 _refSignalsRedTeam.ShowSignal(dataStr);
 
                             if (ClientConfig.RefereeSounds)
-                                PlayRefSoundPending(dataStr, PlayerTeam.Red);
+                                PlayRefSoundPending(dataStr, PlayerTeam.Red, refSignalSeed);
                         }
                         break;
 
                     case RefSignals.STOP_SIGNAL_RED: // CLIENT-SIDE : Hide red team ref signal in the UI.
                         StopRedRefSignals(dataStr);
                         if (ClientConfig.RefereeSounds)
-                            PlayRefSoundCancelled(dataStr, PlayerTeam.Red);
+                            PlayRefSoundCancelled(dataStr, PlayerTeam.Red, refSignalSeed);
                         break;
 
                     case RefSignals.SIGNAL_LABEL_BLUE: // CLIENT-SIDE : Label of a blue team ref signal that is about to be shown in the UI.
@@ -5447,31 +5472,61 @@ namespace oomtm450PuckMod_Ruleset {
             }
         }
 
-        private static void PlayRefSoundPending(string dataStr, PlayerTeam team) {
+        /// <summary>
+        /// Method that sends a ref signal to all clients, with a random seed of the team in the same data ("signal;seed"),
+        /// like the music, so that every client picks the same random ref sound.
+        /// </summary>
+        /// <param name="dataName">String, data name of the signal (show or stop, blue or red team).</param>
+        /// <param name="signal">String, name of the signal.</param>
+        private static void SendRefSignal(string dataName, string signal) {
+            PlayerTeam team = dataName == RefSignals.SHOW_SIGNAL_BLUE || dataName == RefSignals.STOP_SIGNAL_BLUE ? PlayerTeam.Blue : PlayerTeam.Red;
+
+            int seed;
+            System.Random rng = _refSignalSeedRNG[team];
+            lock (rng)
+                seed = rng.Next(0, 100000);
+
+            NetworkCommunication.SendDataToAll(dataName, RefSignals.FormatSignalData(signal, seed), Constants.FROM_SERVER_TO_CLIENT, ServerConfig);
+        }
+
+        /// <summary>
+        /// Function that returns the random of a team to use to pick a ref sound.
+        /// </summary>
+        /// <param name="team">PlayerTeam, team of the signal.</param>
+        /// <param name="seed">Nullable int, seed sent by the server with the signal.</param>
+        /// <returns>Random of the team, reseeded with the seed of the server if there is one.</returns>
+        private static System.Random GetRefSoundsRNG(PlayerTeam team, int? seed) {
+            if (seed != null)
+                _refSoundsRNG[team] = new System.Random((int)seed);
+            return _refSoundsRNG[team];
+        }
+
+        private static void PlayRefSoundPending(string dataStr, PlayerTeam team, int? seed = null) {
             RefSoundDelayer.Schedule(dataStr + (team == PlayerTeam.Blue ? "b" : "r"), true,
-                () => PlayRefSoundPendingNow(dataStr, team));
+                () => PlayRefSoundPendingNow(dataStr, team, seed));
         }
 
-        private static void PlayRefSoundCancelled(string dataStr, PlayerTeam team) {
+        private static void PlayRefSoundCancelled(string dataStr, PlayerTeam team, int? seed = null) {
             RefSoundDelayer.Schedule(dataStr + (team == PlayerTeam.Blue ? "b" : "r"), false,
-                () => PlayRefSoundCancelledNow(dataStr, team));
+                () => PlayRefSoundCancelledNow(dataStr, team, seed));
         }
 
-        private static void PlayRefSoundPendingNow(string dataStr, PlayerTeam team) {
+        private static void PlayRefSoundPendingNow(string dataStr, PlayerTeam team, int? seed = null) {
             if (Managers.Game.Phase != GamePhase.Play || Paused || !Logic)
                 return;
 
             if (dataStr == RefSignals.OFFSIDE_LINESMAN && !IsPuckInOffsideHalf(team))
                 return;
 
+            System.Random rng = GetRefSoundsRNG(team, seed);
             string refCallSound = "";
             switch (dataStr) {
                 case RefSignals.ICING_LINESMAN:
-                    refCallSound = $"icing_on_{_refSoundsRNG.Next(1, ICING_PENDING_AUDIO_COUNT + 1)}";
+                    refCallSound = $"icing_on_{rng.Next(1, ICING_PENDING_AUDIO_COUNT + 1)}";
                     break;
 
                 case RefSignals.OFFSIDE_LINESMAN:
-                    refCallSound = $"offside_on_{_refSoundsRNG.Next(1, OFFSIDE_PENDING_AUDIO_COUNT + 1)}";
+                    refCallSound = $"offside_on_{rng.Next(1, OFFSIDE_PENDING_AUDIO_COUNT + 1)}";
                     break;
             }
 
@@ -5492,7 +5547,7 @@ namespace oomtm450PuckMod_Ruleset {
             );
         }
 
-        private static void PlayRefSoundCancelledNow(string dataStr, PlayerTeam team) {
+        private static void PlayRefSoundCancelledNow(string dataStr, PlayerTeam team, int? seed = null) {
             // Only play the cancelled sound if the pending sound of the same call was actually played.
             if (!_refSoundsPendingPlayed.Remove(dataStr + (team == PlayerTeam.Blue ? "b" : "r")))
                 return;
@@ -5503,14 +5558,15 @@ namespace oomtm450PuckMod_Ruleset {
             if (dataStr == RefSignals.OFFSIDE_LINESMAN && !IsPuckInOffsideHalf(team))
                 return;
 
+            System.Random rng = GetRefSoundsRNG(team, seed);
             string refCallSound = "";
             switch (dataStr) {
                 case RefSignals.ICING_LINESMAN:
-                    refCallSound = $"icing_off_{_refSoundsRNG.Next(1, ICING_CANCELLED_AUDIO_COUNT + 1)}";
+                    refCallSound = $"icing_off_{rng.Next(1, ICING_CANCELLED_AUDIO_COUNT + 1)}";
                     break;
 
                 case RefSignals.OFFSIDE_LINESMAN:
-                    refCallSound = $"offside_off_{_refSoundsRNG.Next(1, OFFSIDE_CANCELLED_AUDIO_COUNT + 1)}";
+                    refCallSound = $"offside_off_{rng.Next(1, OFFSIDE_CANCELLED_AUDIO_COUNT + 1)}";
                     break;
             }
 
@@ -5848,7 +5904,7 @@ namespace oomtm450PuckMod_Ruleset {
             }
             if (!string.IsNullOrEmpty(refSignal)) {
                 NetworkCommunication.SendDataToAll(RefSignals.STOP_SIGNAL, RefSignals.ALL, Constants.FROM_SERVER_TO_CLIENT, ServerConfig);
-                NetworkCommunication.SendDataToAll(RefSignals.GetSignalConstant(true, team), refSignal, Constants.FROM_SERVER_TO_CLIENT, ServerConfig);
+                SendRefSignal(RefSignals.GetSignalConstant(true, team), refSignal);
             }
 
             if (wasIcing)
