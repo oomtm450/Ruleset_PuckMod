@@ -632,6 +632,11 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         public float AvoidedPuckMaxSpeed { get; set; } = 15f;
 
         /// <summary>
+        /// Int, max number of milliseconds between two checks for an avoided puck before the time skaters spent near the puck is dropped (game paused, etc.).
+        /// </summary>
+        public int AvoidedPuckMaxCheckGap { get; set; } = 250;
+
+        /// <summary>
         /// Bool, true if icing team stamina has to be drained.
         /// </summary>
         public bool StaminaDrain { get; set; } = true;

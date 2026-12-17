@@ -99,11 +99,6 @@ namespace oomtm450PuckMod_Ruleset {
         private const int ICING_PENDING_AUDIO_COUNT = 12;
         private const int ICING_CANCELLED_AUDIO_COUNT = 18;
 
-        /// <summary>
-        /// Const int, max number of milliseconds between two checks for an avoided puck (icing) before the time skaters spent near the puck is dropped.
-        /// </summary>
-        private const int AVOIDED_PUCK_MAX_CHECK_GAP_MILLISECONDS = 250;
-
         internal const string REF_UI_DEFAULT_KEY = "F7";
 
         /// <summary>
@@ -3445,7 +3440,7 @@ namespace oomtm450PuckMod_Ruleset {
             Dictionary<string, Stopwatch> puckInReachWatches = icingObj.PuckInReachWatches;
 
             // If this did not run for a while (game paused, etc.), the time that passed must not count as time spent avoiding the puck.
-            if (icingObj.LastPuckInReachCheckWatch.ElapsedMilliseconds > AVOIDED_PUCK_MAX_CHECK_GAP_MILLISECONDS)
+            if (icingObj.LastPuckInReachCheckWatch.ElapsedMilliseconds > ServerConfig.Icing.AvoidedPuckMaxCheckGap)
                 puckInReachWatches.Clear();
             icingObj.LastPuckInReachCheckWatch.Restart();
 
