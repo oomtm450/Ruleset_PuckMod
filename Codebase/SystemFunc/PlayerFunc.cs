@@ -54,12 +54,29 @@ namespace Codebase {
         }
 
         /// <summary>
+        /// Function that returns the players that have their character spawned.
+        /// </summary>
+        /// <returns>List of Player, players with a spawned character.</returns>
+        public static List<Player> GetSpawnedPlayers() {
+            return PlayerRegistry.GetPlayers().Where(x => x && x.IsCharacterSpawned).ToList();
+        }
+
+        /// <summary>
+        /// Function that returns the players of a team that have their character spawned.
+        /// </summary>
+        /// <param name="team">PlayerTeam, team of the players.</param>
+        /// <returns>List of Player, players of the team with a spawned character.</returns>
+        public static List<Player> GetSpawnedPlayersByTeam(PlayerTeam team) {
+            return PlayerRegistry.GetPlayers().Where(x => x && x.Team == team && x.IsCharacterSpawned).ToList();
+        }
+
+        /// <summary>
         /// Function that finds a team's goalie.
         /// </summary>
         /// <param name="team">PlayerTeam, team of the goalie.</param>
         /// <returns>Player, goalie found or null.</returns>
         public static Player GetTeamGoalie(PlayerTeam team) {
-            return PlayerManager.Instance.GetPlayersByTeam(team).FirstOrDefault(x => x.Role == PlayerRole.Goalie);
+            return PlayerRegistry.GetPlayersByTeam(team).FirstOrDefault(x => x.Role == PlayerRole.Goalie);
         }
 
         /// <summary>
@@ -68,7 +85,7 @@ namespace Codebase {
         /// <param name="team">PlayerTeam, opposing team of the goalie.</param>
         /// <returns>Player, goalie found or null.</returns>
         public static Player GetOtherTeamGoalie(PlayerTeam team) {
-            return PlayerManager.Instance.GetPlayersByTeam(TeamFunc.GetOtherTeam(team)).FirstOrDefault(x => x.Role == PlayerRole.Goalie);
+            return PlayerRegistry.GetPlayersByTeam(TeamFunc.GetOtherTeam(team)).FirstOrDefault(x => x.Role == PlayerRole.Goalie);
         }
 
         /// <summary>
@@ -147,6 +164,25 @@ namespace Codebase {
                 return dict.First().Key;
 
             return "";
+        }
+
+        /// <summary>
+        /// Function that checks if a goalie is past their own blue line, in their defensive zone.
+        /// Uses the arena-adjusted ice positions, so it follows the arena scale and offset.
+        /// </summary>
+        public static bool IsGoalieInOwnZone(Player goalie) {
+            float z = goalie.PlayerBody.Rigidbody.transform.position.z;
+
+            switch (goalie.Team) {
+                case PlayerTeam.Blue: // Blue defends the +Z end.
+                    return z > ZoneFunc.ICE_Z_POSITIONS[IceElement.BlueTeam_BlueLine].Start;
+
+                case PlayerTeam.Red:  // Red defends the -Z end.
+                    return z < ZoneFunc.ICE_Z_POSITIONS[IceElement.RedTeam_BlueLine].End;
+
+                default:
+                    return false;
+            }
         }
         #endregion
     }
