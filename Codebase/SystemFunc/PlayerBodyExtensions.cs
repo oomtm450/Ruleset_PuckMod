@@ -17,6 +17,10 @@ namespace Codebase {
 
         private static readonly FieldInfo _speedField = typeof(PlayerBody).GetField("speed", PRIVATE_INSTANCE_FLAGS);
 
+        private static readonly MethodInfo _setStaminaMethod = typeof(PlayerBody).GetMethod("SetStamina", PRIVATE_INSTANCE_FLAGS, null, new Type[] { typeof(float) }, null);
+
+        private static readonly MethodInfo _setSpeedMethod = typeof(PlayerBody).GetMethod("SetSpeed", PRIVATE_INSTANCE_FLAGS, null, new Type[] { typeof(float) }, null);
+
         private static readonly MethodInfo _standUpMethod = typeof(PlayerBody).GetMethod("StandUp", PRIVATE_INSTANCE_FLAGS, null, Type.EmptyTypes, null);
 
         private static readonly FieldInfo _stickShaftHandlePIDControllerField = typeof(Stick).GetField("shaftHandlePIDController", PRIVATE_INSTANCE_FLAGS);
@@ -104,8 +108,7 @@ namespace Codebase {
             if (!playerBody || !IsServer())
                 return;
 
-            if (_staminaField?.GetValue(playerBody) is CompressedNetworkVariable<float, byte> staminaVariable)
-                staminaVariable.Value = Mathf.Clamp01(stamina);
+            SetSynchronizedValue(playerBody, _setStaminaMethod, _staminaField, Mathf.Clamp01(stamina));
         }
 
         /// <summary>
@@ -117,8 +120,7 @@ namespace Codebase {
             if (!playerBody || !IsServer())
                 return;
 
-            if (_speedField?.GetValue(playerBody) is CompressedNetworkVariable<float, byte> speedVariable)
-                speedVariable.Value = speed;
+            SetSynchronizedValue(playerBody, _setSpeedMethod, _speedField, speed);
         }
 
         /// <summary>
@@ -130,6 +132,30 @@ namespace Codebase {
                 return;
 
             _standUpMethod?.Invoke(playerBody, null);
+        }
+
+        /// <summary>
+        /// Method that sets the stamina or the speed of a player body on the server.
+        /// The game keeps them as plain floats that it sends to the owner by itself, and changes them with a private setter that also triggers the changed event.
+        /// Older builds of the game kept them in a network variable.
+        /// </summary>
+        /// <param name="playerBody">PlayerBody, player body to set the value of.</param>
+        /// <param name="setter">MethodInfo, private setter of the game or null if the game does not have it.</param>
+        /// <param name="field">FieldInfo, field of the game containing the value.</param>
+        /// <param name="value">Float, new value.</param>
+        private static void SetSynchronizedValue(PlayerBody playerBody, MethodInfo setter, FieldInfo field, float value) {
+            if (setter != null) {
+                setter.Invoke(playerBody, new object[] { value });
+                return;
+            }
+
+            if (field == null)
+                return;
+
+            if (field.FieldType == typeof(float))
+                field.SetValue(playerBody, value);
+            else if (field.GetValue(playerBody) is CompressedNetworkVariable<float, byte> variable)
+                variable.Value = value;
         }
 
         private static bool IsServer() {
