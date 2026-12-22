@@ -613,7 +613,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Float, max distance between a skater of the defending team and the puck for the puck to be considered close enough to be touched.
         /// </summary>
-        public float AvoidedPuckMaxDistance { get; set; } = 2f;
+        public float AvoidedPuckMaxDistance { get; set; } = 1f;
 
         /// <summary>
         /// Int, number of milliseconds a skater of the defending team has to stay close enough to touch the puck, without touching it, for the icing to be waved off.
@@ -628,7 +628,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Float, max speed of the puck for it to be considered touchable by a skater close to it.
         /// </summary>
-        public float AvoidedPuckMaxSpeed { get; set; } = 15f;
+        public float AvoidedPuckMaxSpeed { get; set; } = 10f;
 
         /// <summary>
         /// Int, max number of milliseconds between two checks for an avoided puck before the time skaters spent near the puck is dropped (game paused, etc.).
