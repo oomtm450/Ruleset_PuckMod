@@ -39,7 +39,6 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Bool, true if the info logs must be printed.
         /// </summary>
-
         public bool LogInfo { get; set; } = true;
 
         /// <summary>
