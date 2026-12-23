@@ -605,6 +605,13 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         public float DeferredMaxHeight { get; set; } = 0.75f;
 
         /// <summary>
+        /// Int, number of milliseconds used to predict the position of the puck for the deferred icing race.
+        /// The distance of the skaters is measured to where the puck will be after that time if it keeps its current speed and direction,
+        /// since skaters go towards where the puck will be and not where it is. Use 0 to measure the distance to the current position of the puck.
+        /// </summary>
+        public int DeferredPuckPredictionTime { get; set; } = 500;
+
+        /// <summary>
         /// Bool, true if an icing is waved off when a skater of the defending team avoids the puck on purpose
         /// (stays close enough to touch it for long enough without touching it). Applies to touch and deferred icing.
         /// </summary>
