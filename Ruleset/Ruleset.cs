@@ -3357,6 +3357,7 @@ namespace oomtm450PuckMod_Ruleset {
         /// The race is decided when a skater, from any team, is behind the hashmarks of the team defending against the icing.
         /// The team of the skater closest to the puck, in the half of the ice where the puck is, wins the race :
         /// if it is the icing team, the icing is called off. If not, the icing is called.
+        /// The distance is measured to the predicted position of the puck (see GetPredictedPuckPositionForIcing), not to its current position.
         /// </summary>
         /// <param name="puck">Puck, puck that was iced.</param>
         /// <param name="icingHasToBeWarned">Dictionary of PlayerTeam and nullable bool, icing warnings waiting to be sent at the end of the physics update. Null if not called from the physics update.</param>
@@ -3383,7 +3384,6 @@ namespace oomtm450PuckMod_Ruleset {
             if (!playersPositions.Any(x => (isBlueTeamIcing && x.IsBehindRedTeamHashmarks) || (isRedTeamIcing && x.IsBehindBlueTeamHashmarks)))
                 return DeferredIcingIsUndecided(isPhysicsUpdate, "no skater behind the hashmarks");
 
-            float puckXCoordinate = puck.Rigidbody.transform.position.x;
             float puckZCoordinate = puck.Rigidbody.transform.position.z;
 
             // Only the skaters in the half of the ice where the puck is are part of the race.
@@ -3392,11 +3392,14 @@ namespace oomtm450PuckMod_Ruleset {
             else
                 playersPositions = playersPositions.Where(x => x.Z < ZoneFunc.ICE_Z_POSITIONS[IceElement.CenterLine].Start).ToList();
 
+            // The skaters are going towards where the puck will be, so their distance is measured to the predicted position of the puck.
+            Vector3 predictedPuckPosition = GetPredictedPuckPositionForIcing(puck);
+
             float blueTeamPlayerDistanceToPuck = float.MaxValue;
             float redTeamPlayerDistanceToPuck = float.MaxValue;
 
             foreach (PlayerIcing player in playersPositions) {
-                float playerDistanceToPuck = SystemFunc.GetDistance(puckXCoordinate, puckZCoordinate, player.X, player.Z);
+                float playerDistanceToPuck = SystemFunc.GetDistance(predictedPuckPosition.x, predictedPuckPosition.z, player.X, player.Z);
                 if (player.Team == PlayerTeam.Blue) {
                     if (playerDistanceToPuck < blueTeamPlayerDistanceToPuck)
                         blueTeamPlayerDistanceToPuck = playerDistanceToPuck;
@@ -3434,6 +3437,28 @@ namespace oomtm450PuckMod_Ruleset {
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Function that returns the position of the puck used to measure the distance of the skaters to the puck for the deferred icing race.
+        /// The skaters are going towards where the puck will be and not where it is, so the position is moved in the direction the puck is going,
+        /// by the distance it travels in the prediction time at its current speed (see IcingConfig). The height of the puck is not predicted.
+        /// The puck cannot go through the boards, so the position is kept inside the limits of the rink.
+        /// </summary>
+        /// <param name="puck">Puck, puck that was iced.</param>
+        /// <returns>Vector3, predicted position of the puck. Current position of the puck if the prediction is turned off.</returns>
+        private static Vector3 GetPredictedPuckPositionForIcing(Puck puck) {
+            Vector3 puckPosition = puck.Rigidbody.transform.position;
+
+            // Like the other icing times, the prediction time follows the scale of the arena, since the skaters are closer to the puck in a smaller arena.
+            float predictionTime = (ServerConfig.Icing.DeferredPuckPredictionTime * _arenaScaleZ) / 1000f;
+            if (predictionTime <= 0)
+                return puckPosition;
+
+            Vector3 puckVelocity = puck.Rigidbody.linearVelocity;
+            Vector3 predictedPuckPosition = new Vector3(puckPosition.x + (puckVelocity.x * predictionTime), puckPosition.y, puckPosition.z + (puckVelocity.z * predictionTime));
+
+            return PenaltyModule.ClampInsideOfBounds(predictedPuckPosition);
         }
 
         /// <summary>
@@ -3559,8 +3584,11 @@ namespace oomtm450PuckMod_Ruleset {
                 }
 
                 string puckState = "none";
-                if (puck && puck.Rigidbody)
-                    puckState = $"z {puck.Rigidbody.transform.position.z.ToString("0.00", CultureInfo.InvariantCulture)}, zone {_puckZone}";
+                if (puck && puck.Rigidbody) {
+                    Vector3 predictedPuckPosition = GetPredictedPuckPositionForIcing(puck);
+                    puckState = $"z {puck.Rigidbody.transform.position.z.ToString("0.00", CultureInfo.InvariantCulture)}, zone {_puckZone}, " +
+                        $"predicted x {predictedPuckPosition.x.ToString("0.00", CultureInfo.InvariantCulture)} z {predictedPuckPosition.z.ToString("0.00", CultureInfo.InvariantCulture)}";
+                }
 
                 DateTime activeSince = _icingActiveSince[team];
                 string activeTime = "an unknown time";

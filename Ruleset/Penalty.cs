@@ -341,6 +341,26 @@ namespace oomtm450PuckMod_Ruleset {
             return false;
         }
 
+        /// <summary>
+        /// Function that brings a position back inside the limits of the rink on the X and Z axis.
+        /// The limits are the ones used to know if the puck is outside of bounds, without the corners.
+        /// </summary>
+        /// <param name="position">Vector3, position to bring back inside the limits of the rink.</param>
+        /// <returns>Vector3, position inside the limits of the rink. The height is not changed.</returns>
+        internal static Vector3 ClampInsideOfBounds(Vector3 position) {
+            // DELAY_OF_GAME_POSITION is the limit on the positive side of each axis, with the offset of the arena already added to it.
+            float maxX = DELAY_OF_GAME_POSITION.x;
+            float minX = (2f * Ruleset.ArenaOffsetX) - maxX;
+            float maxZ = DELAY_OF_GAME_POSITION.z;
+            float minZ = (2f * Ruleset.ArenaOffsetZ) - maxZ;
+
+            // The limits are not set yet.
+            if (minX >= maxX || minZ >= maxZ)
+                return position;
+
+            return new Vector3(Mathf.Clamp(position.x, minX, maxX), position.y, Mathf.Clamp(position.z, minZ, maxZ));
+        }
+
         private static List<Penalty> GetAllPenalties() {
             return new List<Penalty>(PenalizedPlayers.SelectMany(x => x.Value));
         }
