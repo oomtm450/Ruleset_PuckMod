@@ -635,7 +635,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Float, max speed of the puck for it to be considered touchable by a skater close to it.
         /// </summary>
-        public float AvoidedPuckMaxSpeed { get; set; } = 10f;
+        public float AvoidedPuckMaxSpeed { get; set; } = 8f;
 
         /// <summary>
         /// Int, max number of milliseconds between two checks for an avoided puck before the time skaters spent near the puck is dropped (game paused, etc.).
