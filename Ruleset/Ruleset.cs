@@ -1317,6 +1317,10 @@ namespace oomtm450PuckMod_Ruleset {
 
                     StickOnStickDetector.RegisterContact(stick, collision);
 
+                    // Unity can report a collision without any contact point : there is no way to know what part of the stick was hit.
+                    if (collision.contactCount == 0)
+                        return;
+
                     ContactPoint contact = collision.GetContact(0);
                     Collider thisCollider = contact.thisCollider;
                     Collider otherCollider = contact.otherCollider;
