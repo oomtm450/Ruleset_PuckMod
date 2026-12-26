@@ -90,7 +90,7 @@ namespace oomtm450PuckMod_SoundsPack.Configs {
 
         internal void Save() {
             if (string.IsNullOrEmpty(CONFIG_PATH)) {
-                Logging.LogError($"Can't write the client config file. ({nameof(CONFIG_PATH)} null or empty)", this);
+                Logging.LogError($"Can't write the client config file. ({nameof(CONFIG_PATH)} null or empty)", new Configs.ClientConfig());
                 return;
             }
 
@@ -99,12 +99,12 @@ namespace oomtm450PuckMod_SoundsPack.Configs {
                     Directory.CreateDirectory(CONFIG_FOLDER_PATH);
 
                 File.WriteAllText(CONFIG_PATH, ToString());
+
+                Logging.Log($"Wrote client config : {ToString()}", this, true);
             }
             catch (Exception ex) {
-                Logging.LogError($"Can't write the client config file. (Permission error ?)\n{ex}", this);
+                Logging.LogError($"Can't write the client config file. (Permission error ?)\n{ex}", new Configs.ClientConfig());
             }
-
-            Logging.Log($"Wrote client config : {ToString()}", this, true);
         }
     }
 }

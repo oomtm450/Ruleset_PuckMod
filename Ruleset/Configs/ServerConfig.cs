@@ -2,8 +2,10 @@
 using Codebase.Configs;
 using Newtonsoft.Json;
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 
 namespace oomtm450PuckMod_Ruleset.Configs {
     /// <summary>
@@ -83,7 +85,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Int, number of milliseconds for a puck to not be considered tipped by a player's stick.
         /// </summary>
-        public int MaxTippedMilliseconds { get; set; } = 31;
+        public int MaxTippedMilliseconds { get; set; } = 30;
 
         /// <summary>
         /// Float, puck speed tipping ratio.
@@ -103,7 +105,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Bool, authorize ref mode to be voted or activated by an admin.
         /// </summary>
-        public bool RefMode { get; set; } = true;
+        public bool RefMode { get; set; } = false;
 
         /// <summary>
         /// Int, number of games a newly added ref will be doing before being automaticaly removed.
@@ -147,92 +149,11 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// </summary>
         /// <param name="serverConfig">ServerConfig, config to copy.</param>
         public ServerConfig(ServerConfig serverConfig) {
-            LogInfo = serverConfig.LogInfo;
-            ModName = serverConfig.ModName;
-            UseDefaultNumericValues = serverConfig.UseDefaultNumericValues;
-            Faceoff = new FaceoffConfig(serverConfig.Faceoff);
-            Offside = new OffsideConfig(serverConfig.Offside);
-            Icing = new IcingConfig(serverConfig.Icing);
-            HighStick = new HighStickConfig(serverConfig.HighStick);
-            GInt = new GIntConfig(serverConfig.GInt);
-            Penalty = new PenaltyConfig(serverConfig.Penalty);
-
-            MaxTippedMilliseconds = serverConfig.MaxTippedMilliseconds;
-            PuckSpeedTippingRatio = serverConfig.PuckSpeedTippingRatio;
-            MinPossessionMilliseconds = serverConfig.MinPossessionMilliseconds;
-            MaxPossessionMilliseconds = serverConfig.MaxPossessionMilliseconds;
-
-            RefMode = serverConfig.RefMode;
-            RefModeGameAmount = serverConfig.RefModeGameAmount;
-
-            DefaultPlayerHeight = serverConfig.DefaultPlayerHeight;
-
-            LogPhaseChangeAndStoppage = serverConfig.LogPhaseChangeAndStoppage;
-
-            LowerBarriers = serverConfig.LowerBarriers;
-
-            YOffsetForTeleport = serverConfig.YOffsetForTeleport;
-
-            FixOutOfBoundsLooping = serverConfig.FixOutOfBoundsLooping;
+            ConfigUpdater.CopyProperties(serverConfig, this);
         }
         #endregion
 
         #region Methods/Functions
-        /// <summary>
-        /// Method that updates this config with the new default values, if the old default values were used.
-        /// </summary>
-        /// <param name="oldConfig">ISubConfig, config with old values.</param>
-        public void UpdateDefaultValues(ISubConfig oldConfig) {
-            if (!(oldConfig is OldServerConfig))
-                throw new ArgumentException($"oldConfig has to be typeof {nameof(OldServerConfig)}.", nameof(oldConfig));
-
-            OldServerConfig _oldConfig = oldConfig as OldServerConfig;
-            ServerConfig newConfig = new Configs.ServerConfig();
-
-            //if (LogInfo == _oldConfig.LogInfo)
-            //LogInfo = newConfig.LogInfo;
-
-            if (MaxTippedMilliseconds == _oldConfig.MaxTippedMilliseconds)
-                MaxTippedMilliseconds = newConfig.MaxTippedMilliseconds;
-
-            if (PuckSpeedTippingRatio == _oldConfig.PuckSpeedTippingRatio)
-                PuckSpeedTippingRatio = newConfig.PuckSpeedTippingRatio;
-
-            if (MinPossessionMilliseconds == _oldConfig.MinPossessionMilliseconds)
-                MinPossessionMilliseconds = newConfig.MinPossessionMilliseconds;
-
-            if (MaxPossessionMilliseconds == _oldConfig.MaxPossessionMilliseconds)
-                MaxPossessionMilliseconds = newConfig.MaxPossessionMilliseconds;
-
-            if (RefMode == _oldConfig.RefMode)
-                RefMode = newConfig.RefMode;
-
-            if (RefModeGameAmount == _oldConfig.RefModeGameAmount)
-                RefModeGameAmount = newConfig.RefModeGameAmount;
-
-            if (DefaultPlayerHeight == _oldConfig.DefaultPlayerHeight)
-                DefaultPlayerHeight = newConfig.DefaultPlayerHeight;
-
-            if (LogPhaseChangeAndStoppage == _oldConfig.LogPhaseChangeAndStoppage)
-                LogPhaseChangeAndStoppage = newConfig.LogPhaseChangeAndStoppage;
-
-            if (LowerBarriers == _oldConfig.LowerBarriers)
-                LowerBarriers = newConfig.LowerBarriers;
-
-            if (YOffsetForTeleport == _oldConfig.YOffsetForTeleport)
-                YOffsetForTeleport = newConfig.YOffsetForTeleport;
-
-            if (FixOutOfBoundsLooping == _oldConfig.FixOutOfBoundsLooping)
-                FixOutOfBoundsLooping = newConfig.FixOutOfBoundsLooping;
-
-            Offside.UpdateDefaultValues(_oldConfig.Offside);
-            Icing.UpdateDefaultValues(_oldConfig.Icing);
-            HighStick.UpdateDefaultValues(_oldConfig.HighStick);
-            GInt.UpdateDefaultValues(_oldConfig.GInt);
-            Penalty.UpdateDefaultValues(_oldConfig.Penalty);
-            Faceoff.UpdateDefaultValues(_oldConfig.Faceoff);
-        }
-
         /// <summary>
         /// Function that serialize the config object.
         /// </summary>
@@ -268,8 +189,6 @@ namespace oomtm450PuckMod_Ruleset.Configs {
                     Logging.Log($"Server config read.", config, true);
                 }
 
-                config.UpdateDefaultValues(new OldServerConfig());
-
                 try {
                     File.WriteAllText(CONFIG_PATH, config.ToString());
                 }
@@ -290,6 +209,9 @@ namespace oomtm450PuckMod_Ruleset.Configs {
                             Embellishment = config.Penalty.Embellishment,
                             Roughing = config.Penalty.Roughing,
                             Charging = config.Penalty.Charging,
+                            Slashing = config.Penalty.Slashing,
+                            HighStick = config.Penalty.HighStick,
+                            Hooking = config.Penalty.Hooking,
                             UseDefaultNumericValues = config.Penalty.UseDefaultNumericValues,
                         };
                     }
@@ -307,17 +229,24 @@ namespace oomtm450PuckMod_Ruleset.Configs {
                         Offside = new OffsideConfig {
                             BlueTeam = config.Offside.BlueTeam,
                             RedTeam = config.Offside.RedTeam,
+                            IntentionalOffsideBlueTeam = config.Offside.IntentionalOffsideBlueTeam,
+                            IntentionalOffsideRedTeam = config.Offside.IntentionalOffsideRedTeam,
                         },
                         Icing = new IcingConfig {
                             BlueTeam = config.Icing.BlueTeam,
                             RedTeam = config.Icing.RedTeam,
                             Deferred = config.Icing.Deferred,
+                            StaminaDrain = config.Icing.StaminaDrain,
+                            StaminaDrainGoalie = config.Icing.StaminaDrainGoalie,
+                            GoalieOutOfCreaseCancelsIcing = config.Icing.GoalieOutOfCreaseCancelsIcing,
+                            SkaterBehindHashmarksCancelsIcing = config.Icing.SkaterBehindHashmarksCancelsIcing,
                         },
                         HighStick = new HighStickConfig {
                             BlueTeam = config.HighStick.BlueTeam,
                             RedTeam = config.HighStick.RedTeam,
                             HandPassBlueTeam = config.HighStick.HandPassBlueTeam,
                             HandPassRedTeam = config.HighStick.HandPassRedTeam,
+                            HandPassWhileJumpingOnly = config.HighStick.HandPassWhileJumpingOnly,
                         },
                         Penalty = penaltyConfig,
                         Faceoff = new FaceoffConfig {
@@ -383,6 +312,10 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// Float, minimum y for a hit to be considered.
         /// </summary>
         public float JumpHeightMinimum { get; set; } = 0.044f;
+        /// <summary>
+        /// Float, maximum y for a diving player to be considered as having dived low (tripping) instead of having jumped.
+        /// </summary>
+        public float JumpHeightMinimumForDive { get; set; } = 0.2f;
 
         /// <summary>
         /// Bool, true if goalie interference is enabled.
@@ -396,7 +329,7 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Int, time for a late slip/fall to be considered as interference against the opposing player.
         /// </summary>
-        public int LateInterferenceTimeThreshold { get; set; } = 500;
+        public int LateInterferenceTimeThreshold { get; set; } = 600;
 
         /// <summary>
         /// Bool, true if delay of game is enabled and the invisible wall has to be lowered.
@@ -473,15 +406,68 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Float, skater's speed threshold to call a charging penalty.
         /// </summary>
-        public float ChargingSpeedThreshold { get; set; } = 8.69f;
+        public float ChargingSpeedThreshold { get; set; } = 8.73f;
         /// <summary>
         /// Int, skater's last sprint timespan threshold to call a charging penalty in milliseconds.
         /// </summary>
-        public int ChargingLastSprintTimeThreshold { get; set; } = 500;
+        public int ChargingLastSprintTimeThreshold { get; set; } = 380;
         /// <summary>
         /// Int, skater's last sprint minimum total time to call a charging penalty in milliseconds.
         /// </summary>
-        public int ChargingMinimumTotalSprintTime { get; set; } = 1400;
+        public int ChargingMinimumTotalSprintTime { get; set; } = 1500;
+
+        /// <summary>
+        /// Bool, true if slashing is enabled.
+        /// </summary>
+        public bool Slashing { get; set; } = false;
+        /// <summary>
+        /// Int, time in the box for a slashing penalty in milliseconds.
+        /// </summary>
+        public int SlashingTime { get; set; } = PenaltyModule.LONG_PENALTY_TIME_MS;
+        /// <summary>
+        /// Float, slash force threshold to consider a slashing penalty.
+        /// </summary>
+        public float SlashingAxeForceThreshold { get; set; } = 5.4f;
+        /// <summary>
+        /// Float, slash force threshold to consider a slashing penalty.
+        /// </summary>
+        public float SlashingForceThreshold { get; set; } = 4.4f;
+        /// <summary>
+        /// Int, slashing can be called after this number of milliseconds after a faceoff since the last touch.
+        /// </summary>
+        public int SlashingFaceoffProtectionMilliseconds { get; set; } = 1250;
+
+        /// <summary>
+        /// Bool, true if high stick penalty is enabled.
+        /// </summary>
+        public bool HighStick { get; set; } = false;
+        /// <summary>
+        /// Int, time in the box for a high stick penalty in milliseconds.
+        /// </summary>
+        public int HighStickTime { get; set; } = PenaltyModule.LONG_PENALTY_TIME_MS;
+        /// <summary>
+        /// Float, high stick force threshold to consider a high stick penalty.
+        /// </summary>
+        public float HighStickForceThreshold { get; set; } = 10f;
+
+        /// <summary>
+        /// Bool, true if hooking is enabled.
+        /// </summary>
+        public bool Hooking { get; set; } = false;
+        /// <summary>
+        /// Int, time in the box for a hooking penalty in milliseconds.
+        /// </summary>
+        public int HookingTime { get; set; } = PenaltyModule.LONG_PENALTY_TIME_MS;
+
+        /// <summary>
+        /// Int, time in the box for an unsportsmanlike penalty in milliseconds.
+        /// </summary>
+        public int UnsportsmanlikeTime { get; set; } = PenaltyModule.LONG_PENALTY_TIME_MS;
+
+        /// <summary>
+        /// Int, time in the box for a fighting penalty in milliseconds.
+        /// </summary>
+        public int FightingTime { get; set; } = 90000;
 
         /// <summary>
         /// Bool, true if the numeric values has to be replaced be the default ones. Make this false to use custom values.
@@ -500,161 +486,9 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// </summary>
         /// <param name="penaltyConfig">PenaltyConfig, config to copy.</param>
         public PenaltyConfig(PenaltyConfig penaltyConfig) {
-            MaxPenaltiesCountPerPlayer = penaltyConfig.MaxPenaltiesCountPerPlayer;
-            MaxPenalizedPlayersPerTeam = penaltyConfig.MaxPenalizedPlayersPerTeam;
-
-            Interference = penaltyConfig.Interference;
-            InterferenceTime = penaltyConfig.InterferenceTime;
-            InterferenceMillisecondsThreshold = penaltyConfig.InterferenceMillisecondsThreshold;
-            InterferenceOnSamePlayerMillisecondsThreshold = penaltyConfig.InterferenceOnSamePlayerMillisecondsThreshold;
-            JumpHeightMinimum = penaltyConfig.JumpHeightMinimum;
-
-            GoalieInterference = penaltyConfig.GoalieInterference;
-            GoalieInterferenceTime = penaltyConfig.GoalieInterferenceTime;
-
-            LateInterferenceTimeThreshold = penaltyConfig.LateInterferenceTimeThreshold;
-
-            DelayOfGame = penaltyConfig.DelayOfGame;
-            DelayOfGameTime = penaltyConfig.DelayOfGameTime;
-            DelayOfGameZDelta = penaltyConfig.DelayOfGameZDelta;
-            DelayOfGameMillisecondsThreshold = penaltyConfig.DelayOfGameMillisecondsThreshold;
-            DelayOfGameFaceoffProtectionMilliseconds = penaltyConfig.DelayOfGameFaceoffProtectionMilliseconds;
-
-            FaceoffViolation = penaltyConfig.FaceoffViolation;
-            FaceoffViolationTime = penaltyConfig.FaceoffViolationTime;
-
-            Embellishment = penaltyConfig.Embellishment;
-            EmbellishmentTime = penaltyConfig.EmbellishmentTime;
-            EmbellishmentMillisecondsThreshold = penaltyConfig.EmbellishmentMillisecondsThreshold;
-            EmbellishmentChancePercInverse = penaltyConfig.EmbellishmentChancePercInverse;
-
-            Roughing = penaltyConfig.Roughing;
-            RoughingTime = penaltyConfig.RoughingTime;
-            RoughingMillisecondsThreshold = penaltyConfig.RoughingMillisecondsThreshold;
-            RoughingChancePercInverse = penaltyConfig.RoughingChancePercInverse;
-
-            Charging = penaltyConfig.Charging;
-            ChargingTime = penaltyConfig.ChargingTime;
-            ChargingSpeedThreshold = penaltyConfig.ChargingSpeedThreshold;
-            ChargingLastSprintTimeThreshold = penaltyConfig.ChargingLastSprintTimeThreshold;
-            ChargingMinimumTotalSprintTime = penaltyConfig.ChargingMinimumTotalSprintTime;
-
-            UseDefaultNumericValues = penaltyConfig.UseDefaultNumericValues;
+            ConfigUpdater.CopyProperties(penaltyConfig, this);
         }
         #endregion
-
-        /// <summary>
-        /// Method that updates this config with the new default values, if the old default values were used.
-        /// </summary>
-        /// <param name="oldConfig">ISubConfig, config with old values.</param>
-        public void UpdateDefaultValues(ISubConfig oldConfig) {
-            if (!(oldConfig is OldPenaltyConfig))
-                throw new ArgumentException($"oldConfig has to be typeof {nameof(OldPenaltyConfig)}.", nameof(oldConfig));
-
-            OldPenaltyConfig _oldConfig = oldConfig as OldPenaltyConfig;
-            PenaltyConfig newConfig = new PenaltyConfig();
-
-            if (MaxPenaltiesCountPerPlayer == _oldConfig.MaxPenaltiesCountPerPlayer)
-                MaxPenaltiesCountPerPlayer = newConfig.MaxPenaltiesCountPerPlayer;
-
-            if (MaxPenalizedPlayersPerTeam == _oldConfig.MaxPenalizedPlayersPerTeam)
-                MaxPenalizedPlayersPerTeam = newConfig.MaxPenalizedPlayersPerTeam;
-
-            if (MaximumPenaltyImmunedPlayersCountPerTeam == _oldConfig.MaximumPenaltyImmunedPlayersCountPerTeam)
-                MaximumPenaltyImmunedPlayersCountPerTeam = newConfig.MaximumPenaltyImmunedPlayersCountPerTeam;
-
-
-            if (Interference == _oldConfig.Interference)
-                Interference = newConfig.Interference;
-
-            if (InterferenceTime == _oldConfig.InterferenceTime)
-                InterferenceTime = newConfig.InterferenceTime;
-
-            if (InterferenceMillisecondsThreshold == _oldConfig.InterferenceMillisecondsThreshold)
-                InterferenceMillisecondsThreshold = newConfig.InterferenceMillisecondsThreshold;
-
-            if (InterferenceOnSamePlayerMillisecondsThreshold == _oldConfig.InterferenceOnSamePlayerMillisecondsThreshold)
-                InterferenceOnSamePlayerMillisecondsThreshold = newConfig.InterferenceOnSamePlayerMillisecondsThreshold;
-
-            if (JumpHeightMinimum == _oldConfig.JumpHeightMinimum)
-                JumpHeightMinimum = newConfig.JumpHeightMinimum;
-
-
-            if (GoalieInterference == _oldConfig.GoalieInterference)
-                GoalieInterference = newConfig.GoalieInterference;
-
-            if (GoalieInterferenceTime == _oldConfig.GoalieInterferenceTime)
-                GoalieInterferenceTime = newConfig.GoalieInterferenceTime;
-
-
-            if (LateInterferenceTimeThreshold == _oldConfig.LateInterferenceTimeThreshold)
-                LateInterferenceTimeThreshold = newConfig.LateInterferenceTimeThreshold;
-
-
-            if (DelayOfGame == _oldConfig.DelayOfGame)
-                DelayOfGame = newConfig.DelayOfGame;
-
-            if (DelayOfGameTime == _oldConfig.DelayOfGameTime)
-                DelayOfGameTime = newConfig.DelayOfGameTime;
-
-            if (DelayOfGameZDelta == _oldConfig.DelayOfGameZDelta)
-                DelayOfGameZDelta = newConfig.DelayOfGameZDelta;
-
-            if (DelayOfGameMillisecondsThreshold == _oldConfig.DelayOfGameMillisecondsThreshold)
-                DelayOfGameMillisecondsThreshold = newConfig.DelayOfGameMillisecondsThreshold;
-
-            if (DelayOfGameFaceoffProtectionMilliseconds == _oldConfig.DelayOfGameFaceoffProtectionMilliseconds)
-                DelayOfGameFaceoffProtectionMilliseconds = newConfig.DelayOfGameFaceoffProtectionMilliseconds;
-
-
-            if (FaceoffViolation == _oldConfig.FaceoffViolation)
-                FaceoffViolation = newConfig.FaceoffViolation;
-
-            if (FaceoffViolationTime == _oldConfig.FaceoffViolationTime)
-                FaceoffViolationTime = newConfig.FaceoffViolationTime;
-
-
-            if (Embellishment == _oldConfig.Embellishment)
-                Embellishment = newConfig.Embellishment;
-
-            if (EmbellishmentTime == _oldConfig.EmbellishmentTime)
-                EmbellishmentTime = newConfig.EmbellishmentTime;
-
-            if (EmbellishmentMillisecondsThreshold == _oldConfig.EmbellishmentMillisecondsThreshold)
-                EmbellishmentMillisecondsThreshold = newConfig.EmbellishmentMillisecondsThreshold;
-
-            if (EmbellishmentChancePercInverse == _oldConfig.EmbellishmentChancePercInverse)
-                EmbellishmentChancePercInverse = newConfig.EmbellishmentChancePercInverse;
-
-
-            if (Roughing == _oldConfig.Roughing)
-                Roughing = newConfig.Roughing;
-
-            if (RoughingTime == _oldConfig.RoughingTime)
-                RoughingTime = newConfig.RoughingTime;
-
-            if (RoughingMillisecondsThreshold == _oldConfig.RoughingMillisecondsThreshold)
-                RoughingMillisecondsThreshold = newConfig.RoughingMillisecondsThreshold;
-
-            if (RoughingChancePercInverse == _oldConfig.RoughingChancePercInverse)
-                RoughingChancePercInverse = newConfig.RoughingChancePercInverse;
-
-
-            if (Charging == _oldConfig.Charging)
-                Charging = newConfig.Charging;
-
-            if (ChargingTime == _oldConfig.ChargingTime)
-                ChargingTime = newConfig.ChargingTime;
-
-            if (ChargingSpeedThreshold == _oldConfig.ChargingSpeedThreshold)
-                ChargingSpeedThreshold = newConfig.ChargingSpeedThreshold;
-
-            if (ChargingLastSprintTimeThreshold == _oldConfig.ChargingLastSprintTimeThreshold)
-                ChargingLastSprintTimeThreshold = newConfig.ChargingLastSprintTimeThreshold;
-
-            if (ChargingMinimumTotalSprintTime == _oldConfig.ChargingMinimumTotalSprintTime)
-                ChargingMinimumTotalSprintTime = newConfig.ChargingMinimumTotalSprintTime;
-        }
     }
 
     /// <summary>
@@ -697,44 +531,16 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// </summary>
         /// <param name="offsideConfig">OffsideConfig, config to copy.</param>
         public OffsideConfig(OffsideConfig offsideConfig) {
-            BlueTeam = offsideConfig.BlueTeam;
-            RedTeam = offsideConfig.RedTeam;
+            ConfigUpdater.CopyProperties(offsideConfig, this);
         }
         #endregion
-
-        /// <summary>
-        /// Method that updates this config with the new default values, if the old default values were used.
-        /// </summary>
-        /// <param name="oldConfig">ISubConfig, config with old values.</param>
-        public void UpdateDefaultValues(ISubConfig oldConfig) {
-            if (!(oldConfig is OldOffsideConfig))
-                throw new ArgumentException($"oldConfig has to be typeof {nameof(OldOffsideConfig)}.", nameof(oldConfig));
-
-            OldOffsideConfig _oldConfig = oldConfig as OldOffsideConfig;
-            OffsideConfig newConfig = new OffsideConfig();
-
-            if (BlueTeam == _oldConfig.BlueTeam)
-                BlueTeam = newConfig.BlueTeam;
-
-            if (RedTeam == _oldConfig.RedTeam)
-                RedTeam = newConfig.RedTeam;
-
-
-            if (IntentionalOffsideBlueTeam == _oldConfig.IntentionalOffsideBlueTeam)
-                IntentionalOffsideBlueTeam = newConfig.IntentionalOffsideBlueTeam;
-
-            if (IntentionalOffsideRedTeam == _oldConfig.IntentionalOffsideRedTeam)
-                IntentionalOffsideRedTeam = newConfig.IntentionalOffsideRedTeam;
-
-            if (IntentionalOffsideMillisecondsThreshold == _oldConfig.IntentionalOffsideMillisecondsThreshold)
-                IntentionalOffsideMillisecondsThreshold = newConfig.IntentionalOffsideMillisecondsThreshold;
-        }
     }
 
     /// <summary>
     /// Class containing the config for icings.
     /// </summary>
     public class IcingConfig : ISubConfig {
+        #region Properties
         /// <summary>
         /// Bool, true if blue team icings are activated.
         /// </summary>
@@ -758,21 +564,27 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Double, deferred icing max possible time addition (after multiplicator).
         /// </summary>
-        public double DeferredMaxPossibleTimeAddition { get; set; } = 10150d;
+        public double DeferredMaxPossibleTimeAddition { get; set; } = 10350d;
 
         /// <summary>
         /// Float, deferred icing max possible time substraction depending of players distance to puck (after addition).
         /// </summary>
-        public float DeferredMaxPossibleTimeDistanceDelta { get; set; } = 168f;
+        public float DeferredMaxPossibleTimeDistanceDelta { get; set; } = 164f;
+
+        /// <summary>
+        /// Float, part of the deferred icing max possible time that is removed for a player with full stamina and added for a player with no stamina (after distance delta).
+        /// A player with half stamina is not affected. 0.03 is 3%. Use 0 to turn this off.
+        /// </summary>
+        public float DeferredMaxPossibleTimeStaminaDelta { get; set; } = 0.03f;
 
         /// <summary>
         /// Dictionary of Zone and float, number of milliseconds after puck exiting the stick before arriving behind the goal line to not be considered for icing for each zone.
         /// </summary>
         public Dictionary<Codebase.Zone, float> MaxPossibleTime { get; set; } = new Dictionary<Codebase.Zone, float> {
-            { Codebase.Zone.BlueTeam_BehindGoalLine, 10150f },
-            { Codebase.Zone.RedTeam_BehindGoalLine, 10150f },
-            { Codebase.Zone.BlueTeam_Zone, 8325f },
-            { Codebase.Zone.RedTeam_Zone, 8325f },
+            { Codebase.Zone.BlueTeam_BehindGoalLine, 10350f },
+            { Codebase.Zone.RedTeam_BehindGoalLine, 10350f },
+            { Codebase.Zone.BlueTeam_Zone, 8375f },
+            { Codebase.Zone.RedTeam_Zone, 8375f },
             { Codebase.Zone.BlueTeam_Center, 6075f },
             { Codebase.Zone.RedTeam_Center, 6075f },
         };
@@ -791,6 +603,44 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// Float, max height before deferred icing does not check for possibility that the other team touches the puck before icing.
         /// </summary>
         public float DeferredMaxHeight { get; set; } = 0.75f;
+
+        /// <summary>
+        /// Int, number of milliseconds used to predict the position of the puck for the deferred icing race.
+        /// The distance of the skaters is measured to where the puck will be after that time if it keeps its current speed and direction,
+        /// since skaters go towards where the puck will be and not where it is. Use 0 to measure the distance to the current position of the puck.
+        /// </summary>
+        public int DeferredPuckPredictionTime { get; set; } = 500;
+
+        /// <summary>
+        /// Bool, true if an icing is waved off when a skater of the defending team avoids the puck on purpose
+        /// (stays close enough to touch it for long enough without touching it). Applies to touch and deferred icing.
+        /// </summary>
+        public bool AvoidedPuckWaveOff { get; set; } = true;
+
+        /// <summary>
+        /// Float, max distance between a skater of the defending team and the puck for the puck to be considered close enough to be touched.
+        /// </summary>
+        public float AvoidedPuckMaxDistance { get; set; } = 0.4f;
+
+        /// <summary>
+        /// Int, number of milliseconds a skater of the defending team has to stay close enough to touch the puck, without touching it, for the icing to be waved off.
+        /// </summary>
+        public int AvoidedPuckMaxTime { get; set; } = 1250;
+
+        /// <summary>
+        /// Float, max height of the puck for it to be considered touchable by a skater close to it.
+        /// </summary>
+        public float AvoidedPuckMaxHeight { get; set; } = 0.75f;
+
+        /// <summary>
+        /// Float, max speed of the puck for it to be considered touchable by a skater close to it.
+        /// </summary>
+        public float AvoidedPuckMaxSpeed { get; set; } = 7f;
+
+        /// <summary>
+        /// Int, max number of milliseconds between two checks for an avoided puck before the time skaters spent near the puck is dropped (game paused, etc.).
+        /// </summary>
+        public int AvoidedPuckMaxCheckGap { get; set; } = 250;
 
         /// <summary>
         /// Bool, true if icing team stamina has to be drained.
@@ -827,6 +677,17 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// </summary>
         public int StaminaDrainDivisionAmountPenaltyTime { get; set; } = 21;
 
+        /// <summary>
+        /// Bool, true if a goalie gets out of his crease cancels an icing for the other team.
+        /// </summary>
+        public bool GoalieOutOfCreaseCancelsIcing { get; set; } = true;
+
+        /// <summary>
+        /// Bool, true if a skater camping behind his hashmarks cancels an icing for the other team.
+        /// </summary>
+        public bool SkaterBehindHashmarksCancelsIcing { get; set; } = false;
+        #endregion
+
         #region Constructors
         /// <summary>
         /// Default constructor of IcingConfig.
@@ -838,95 +699,9 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// </summary>
         /// <param name="icingConfig">IcingConfig, config to copy.</param>
         public IcingConfig(IcingConfig icingConfig) {
-            BlueTeam = icingConfig.BlueTeam;
-            RedTeam = icingConfig.RedTeam;
-
-            Deferred = icingConfig.Deferred;
-            DeferredMaxPossibleTimeMultiplicator = icingConfig.DeferredMaxPossibleTimeMultiplicator;
-            DeferredMaxPossibleTimeAddition = icingConfig.DeferredMaxPossibleTimeAddition;
-            DeferredMaxPossibleTimeDistanceDelta = icingConfig.DeferredMaxPossibleTimeDistanceDelta;
-            MaxPossibleTime = new Dictionary<Codebase.Zone, float>(icingConfig.MaxPossibleTime);
-            MaxActiveTime = icingConfig.MaxActiveTime;
-            Delta = icingConfig.Delta;
-            DeferredMaxHeight = icingConfig.DeferredMaxHeight;
-
-            StaminaDrain = icingConfig.StaminaDrain;
-            StaminaDrainGoalie = icingConfig.StaminaDrainGoalie;
-            StaminaDrainDivisionAmount = icingConfig.StaminaDrainDivisionAmount;
-            StaminaDrainDivisionAmountPenaltyDelta = icingConfig.StaminaDrainDivisionAmountPenaltyDelta;
-            StaminaDrainDivisionAmountGoalie = icingConfig.StaminaDrainDivisionAmountGoalie;
-            StaminaDrainDivisionAmountPenaltyDeltaGoalie = icingConfig.StaminaDrainDivisionAmountPenaltyDeltaGoalie;
-            StaminaDrainDivisionAmountPenaltyTime = icingConfig.StaminaDrainDivisionAmountPenaltyTime;
+            ConfigUpdater.CopyProperties(icingConfig, this);
         }
         #endregion
-
-        /// <summary>
-        /// Method that updates this config with the new default values, if the old default values were used.
-        /// </summary>
-        /// <param name="oldConfig">ISubConfig, config with old values.</param>
-        public void UpdateDefaultValues(ISubConfig oldConfig) {
-            if (!(oldConfig is OldIcingConfig))
-                throw new ArgumentException($"oldConfig has to be typeof {nameof(OldIcingConfig)}.", nameof(oldConfig));
-
-            OldIcingConfig _oldConfig = oldConfig as OldIcingConfig;
-            IcingConfig newConfig = new IcingConfig();
-
-            if (BlueTeam == _oldConfig.BlueTeam)
-                BlueTeam = newConfig.BlueTeam;
-
-            if (RedTeam == _oldConfig.RedTeam)
-                RedTeam = newConfig.RedTeam;
-
-            if (Deferred == _oldConfig.Deferred)
-                Deferred = newConfig.Deferred;
-
-            if (DeferredMaxPossibleTimeMultiplicator == _oldConfig.DeferredMaxPossibleTimeMultiplicator)
-                DeferredMaxPossibleTimeMultiplicator = newConfig.DeferredMaxPossibleTimeMultiplicator;
-
-            if (DeferredMaxPossibleTimeAddition == _oldConfig.DeferredMaxPossibleTimeAddition)
-                DeferredMaxPossibleTimeAddition = newConfig.DeferredMaxPossibleTimeAddition;
-
-            if (DeferredMaxPossibleTimeDistanceDelta == _oldConfig.DeferredMaxPossibleTimeDistanceDelta)
-                DeferredMaxPossibleTimeDistanceDelta = newConfig.DeferredMaxPossibleTimeDistanceDelta;
-
-            try {
-                foreach (KeyValuePair<Codebase.Zone, float> kvp in new Dictionary<Codebase.Zone, float>(MaxPossibleTime)) {
-                    if (_oldConfig.MaxPossibleTime.TryGetValue(kvp.Key, out float value) && value == kvp.Value)
-                        MaxPossibleTime[kvp.Key] = newConfig.MaxPossibleTime[kvp.Key];
-                }
-            }
-            catch { }
-
-            if (MaxActiveTime == _oldConfig.MaxActiveTime)
-                MaxActiveTime = newConfig.MaxActiveTime;
-
-            if (Delta == _oldConfig.Delta)
-                Delta = newConfig.Delta;
-
-            if (DeferredMaxHeight == _oldConfig.DeferredMaxHeight)
-                DeferredMaxHeight = newConfig.DeferredMaxHeight;
-
-            if (StaminaDrain == _oldConfig.StaminaDrain)
-                StaminaDrain = newConfig.StaminaDrain;
-
-            if (StaminaDrainGoalie == _oldConfig.StaminaDrainGoalie)
-                StaminaDrainGoalie = newConfig.StaminaDrainGoalie;
-
-            if (StaminaDrainDivisionAmount == _oldConfig.StaminaDrainDivisionAmount)
-                StaminaDrainDivisionAmount = newConfig.StaminaDrainDivisionAmount;
-
-            if (StaminaDrainDivisionAmountPenaltyDelta == _oldConfig.StaminaDrainDivisionAmountPenaltyDelta)
-                StaminaDrainDivisionAmountPenaltyDelta = newConfig.StaminaDrainDivisionAmountPenaltyDelta;
-
-            if (StaminaDrainDivisionAmountGoalie == _oldConfig.StaminaDrainDivisionAmountGoalie)
-                StaminaDrainDivisionAmountGoalie = newConfig.StaminaDrainDivisionAmountGoalie;
-
-            if (StaminaDrainDivisionAmountPenaltyDeltaGoalie == _oldConfig.StaminaDrainDivisionAmountPenaltyDeltaGoalie)
-                StaminaDrainDivisionAmountPenaltyDeltaGoalie = newConfig.StaminaDrainDivisionAmountPenaltyDeltaGoalie;
-
-            if (StaminaDrainDivisionAmountPenaltyTime == _oldConfig.StaminaDrainDivisionAmountPenaltyTime)
-                StaminaDrainDivisionAmountPenaltyTime = newConfig.StaminaDrainDivisionAmountPenaltyTime;
-        }
     }
 
     /// <summary>
@@ -964,14 +739,19 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         public float Delta { get; set; } = 20f;
 
         /// <summary>
-        /// Bool, true to make a jumping high stick a hand pass situation for blue team.
+        /// Bool, true to make a high stick a hand pass situation for blue team.
         /// </summary>
         public bool HandPassBlueTeam { get; set; } = true;
 
         /// <summary>
-        /// Bool, true to make a jumping high stick a hand pass situation for red team.
+        /// Bool, true to make a high stick a hand pass situation for red team.
         /// </summary>
         public bool HandPassRedTeam { get; set; } = true;
+
+        /// <summary>
+        /// Bool, true to make only jumping high stick a hand pass situation.
+        /// </summary>
+        public bool HandPassWhileJumpingOnly { get; set; } = false;
 
         #region Constructors
         /// <summary>
@@ -984,54 +764,9 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// </summary>
         /// <param name="highStickConfig">HighStickConfig, config to copy.</param>
         public HighStickConfig(HighStickConfig highStickConfig) {
-            BlueTeam = highStickConfig.BlueTeam;
-            RedTeam = highStickConfig.RedTeam;
-
-            MaxHeight = highStickConfig.MaxHeight;
-            MaxHeightNoGoal = highStickConfig.MaxHeightNoGoal;
-            MaxMilliseconds = highStickConfig.MaxMilliseconds;
-            Delta = highStickConfig.Delta;
-
-            HandPassBlueTeam = highStickConfig.HandPassBlueTeam;
-            HandPassRedTeam = highStickConfig.HandPassRedTeam;
+            ConfigUpdater.CopyProperties(highStickConfig, this);
         }
         #endregion
-
-        /// <summary>
-        /// Method that updates this config with the new default values, if the old default values were used.
-        /// </summary>
-        /// <param name="oldConfig">ISubConfig, config with old values.</param>
-        public void UpdateDefaultValues(ISubConfig oldConfig) {
-            if (!(oldConfig is OldHighStickConfig))
-                throw new ArgumentException($"oldConfig has to be typeof {nameof(OldHighStickConfig)}.", nameof(oldConfig));
-
-            OldHighStickConfig _oldConfig = oldConfig as OldHighStickConfig;
-            HighStickConfig newConfig = new HighStickConfig();
-
-            if (BlueTeam == _oldConfig.BlueTeam)
-                BlueTeam = newConfig.BlueTeam;
-
-            if (RedTeam == _oldConfig.RedTeam)
-                RedTeam = newConfig.RedTeam;
-
-            if (MaxHeight == _oldConfig.MaxHeight)
-                MaxHeight = newConfig.MaxHeight;
-
-            if (MaxHeightNoGoal == _oldConfig.MaxHeightNoGoal)
-                MaxHeightNoGoal = newConfig.MaxHeightNoGoal;
-
-            if (MaxMilliseconds == _oldConfig.MaxMilliseconds)
-                MaxMilliseconds = newConfig.MaxMilliseconds;
-
-            if (Delta == _oldConfig.Delta)
-                Delta = newConfig.Delta;
-
-            if (HandPassBlueTeam == _oldConfig.HandPassBlueTeam)
-                HandPassBlueTeam = newConfig.HandPassBlueTeam;
-
-            if (HandPassRedTeam == _oldConfig.HandPassRedTeam)
-                HandPassRedTeam = newConfig.HandPassRedTeam;
-        }
     }
 
     /// <summary>
@@ -1051,22 +786,27 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// <summary>
         /// Int, number of milliseconds after a push on the goalie to be considered no goal.
         /// </summary>
-        public int PushNoGoalMilliseconds { get; set; } = 3400;
+        public int PushNoGoalMilliseconds { get; set; } = 2000;
+
+        /// <summary>
+        /// Int, number of milliseconds after the first push on the goalie where a goal still counts.
+        /// </summary>
+        public int PushGoalGraceMilliseconds { get; set; } = 300;
 
         /// <summary>
         /// Float, force threshold for a push on the goalie to be considered for goalie interference.
         /// </summary>
-        public float CollisionForceThreshold { get; set; } = 0.9675f;
+        public float CollisionForceThreshold { get; set; } = 1.08f;
 
         /// <summary>
         /// Int, number of milliseconds between each player push to be considered when finding blame for a goalie push.
         /// </summary>
-        public int CollisionTimeThreshold { get; set; } = 400;
+        public int CollisionTimeThreshold { get; set; } = 375;
 
         /// <summary>
         /// Float, radius of a goalie. Make higher to augment the crease size for goalie interference calls.
         /// </summary>
-        public float GoalieRadius { get; set; } = 0.885f;
+        public float GoalieRadius { get; set; } = 0.84f;
 
         #region Constructors
         /// <summary>
@@ -1079,45 +819,9 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// </summary>
         /// <param name="gIntConfig">GIntConfig, config to copy.</param>
         public GIntConfig(GIntConfig gIntConfig) {
-            BlueTeam = gIntConfig.BlueTeam;
-            RedTeam = gIntConfig.RedTeam;
-
-            PushNoGoalMilliseconds = gIntConfig.PushNoGoalMilliseconds;
-            CollisionForceThreshold = gIntConfig.CollisionForceThreshold;
-            CollisionTimeThreshold = gIntConfig.CollisionTimeThreshold;
-            GoalieRadius = gIntConfig.GoalieRadius;
+            ConfigUpdater.CopyProperties(gIntConfig, this);
         }
         #endregion
-
-        /// <summary>
-        /// Method that updates this config with the new default values, if the old default values were used.
-        /// </summary>
-        /// <param name="oldConfig">ISubConfig, config with old values.</param>
-        public void UpdateDefaultValues(ISubConfig oldConfig) {
-            if (!(oldConfig is OldGIntConfig))
-                throw new ArgumentException($"oldConfig has to be typeof {nameof(OldGIntConfig)}.", nameof(oldConfig));
-
-            OldGIntConfig _oldConfig = oldConfig as OldGIntConfig;
-            GIntConfig newConfig = new GIntConfig();
-
-            if (BlueTeam == _oldConfig.BlueTeam)
-                BlueTeam = newConfig.BlueTeam;
-
-            if (RedTeam == _oldConfig.RedTeam)
-                RedTeam = newConfig.RedTeam;
-
-            if (PushNoGoalMilliseconds == _oldConfig.PushNoGoalMilliseconds)
-                PushNoGoalMilliseconds = newConfig.PushNoGoalMilliseconds;
-
-            if (CollisionForceThreshold == _oldConfig.CollisionForceThreshold)
-                CollisionForceThreshold = newConfig.CollisionForceThreshold;
-
-            if (CollisionTimeThreshold == _oldConfig.CollisionTimeThreshold)
-                CollisionTimeThreshold = newConfig.CollisionTimeThreshold;
-
-            if (GoalieRadius == _oldConfig.GoalieRadius)
-                GoalieRadius = newConfig.GoalieRadius;
-        }
     }
 
     /// <summary>
@@ -1219,116 +923,31 @@ namespace oomtm450PuckMod_Ruleset.Configs {
         /// </summary>
         /// <param name="faceoffConfig">FaceoffConfig, config to copy.</param>
         public FaceoffConfig(FaceoffConfig faceoffConfig) {
-            UseCustomFaceoff = faceoffConfig.UseCustomFaceoff;
-            UseDefaultPuckDropHeight = faceoffConfig.UseDefaultPuckDropHeight;
-            PuckDropHeight = faceoffConfig.PuckDropHeight;
-
-            EnableViolations = faceoffConfig.EnableViolations;
-            PuckIceContactHeight = faceoffConfig.PuckIceContactHeight;
-            MaxViolationsBeforePenalty = faceoffConfig.MaxViolationsBeforePenalty;
-            PenaltyFreezeDistance = faceoffConfig.PenaltyFreezeDistance;
-            PenaltyFreezeDuration = faceoffConfig.PenaltyFreezeDuration;
-            FreezeSkatersBeforeDrop = faceoffConfig.FreezeSkatersBeforeDrop;
-            FreezeGoaliesBeforeDrop = faceoffConfig.FreezeGoaliesBeforeDrop;
-            FreezeBeforeDropTime = faceoffConfig.FreezeBeforeDropTime;
-
-            CenterMaxForward = faceoffConfig.CenterMaxForward;
-            CenterMaxBackward = faceoffConfig.CenterMaxBackward;
-            CenterMaxLeft = faceoffConfig.CenterMaxLeft;
-            CenterMaxRight = faceoffConfig.CenterMaxRight;
-
-            WingerMaxForward = faceoffConfig.WingerMaxForward;
-            WingerMaxBackward = faceoffConfig.WingerMaxBackward;
-            WingerMaxToward = faceoffConfig.WingerMaxToward;
-            WingerMaxAway = faceoffConfig.WingerMaxAway;
-
-            DefenseMaxForward = faceoffConfig.DefenseMaxForward;
-            DefenseMaxBackward = faceoffConfig.DefenseMaxBackward;
-            DefenseMaxToward = faceoffConfig.DefenseMaxToward;
-            DefenseMaxAway = faceoffConfig.DefenseMaxAway;
-
-            GoalieMaxForward = faceoffConfig.GoalieMaxForward;
-            GoalieMaxBackward = faceoffConfig.GoalieMaxBackward;
-            GoalieMaxLeft = faceoffConfig.GoalieMaxLeft;
-            GoalieMaxRight = faceoffConfig.GoalieMaxRight;
-
-            ResetPlayersOnFaceoff = faceoffConfig.ResetPlayersOnFaceoff;
+            ConfigUpdater.CopyProperties(faceoffConfig, this);
         }
         #endregion
+    }
 
-        /// <summary>
-        /// Method that updates this config with the new default values, if the old default values were used.
-        /// </summary>
-        /// <param name="oldConfig">ISubConfig, config with old values.</param>
-        public void UpdateDefaultValues(ISubConfig oldConfig) {
-            if (!(oldConfig is OldFaceoffConfig))
-                throw new ArgumentException($"{nameof(oldConfig)} has to be typeof {nameof(OldFaceoffConfig)}.", nameof(oldConfig));
+    internal static class ConfigUpdater {
 
-            OldFaceoffConfig _oldConfig = oldConfig as OldFaceoffConfig;
-            FaceoffConfig newConfig = new FaceoffConfig();
+        internal static void CopyProperties(object source, object target) {
+            foreach (PropertyInfo prop in source.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance)) {
+                if (!prop.CanRead || !prop.CanWrite)
+                    continue;
 
-            if (UseCustomFaceoff == _oldConfig.UseCustomFaceoff)
-                UseCustomFaceoff = newConfig.UseCustomFaceoff;
+                object value = prop.GetValue(source);
+                if (value is IDictionary dict) {
+                    // Shallow clone dictionaries.
+                    value = Activator.CreateInstance(value.GetType(), dict);
+                }
+                else if (value is ISubConfig) {
+                    object clone = Activator.CreateInstance(value.GetType());
+                    CopyProperties(value, clone);
+                    value = clone;
+                }
 
-            if (UseDefaultPuckDropHeight == _oldConfig.UseDefaultPuckDropHeight)
-                UseDefaultPuckDropHeight = newConfig.UseDefaultPuckDropHeight;
-
-            if (PuckDropHeight == _oldConfig.PuckDropHeight)
-                PuckDropHeight = newConfig.PuckDropHeight;
-
-            if (EnableViolations == _oldConfig.EnableViolations)
-                EnableViolations = newConfig.EnableViolations;
-
-            if (PuckIceContactHeight == _oldConfig.PuckIceContactHeight)
-                PuckIceContactHeight = newConfig.PuckIceContactHeight;
-
-            if (MaxViolationsBeforePenalty == _oldConfig.MaxViolationsBeforePenalty)
-                MaxViolationsBeforePenalty = newConfig.MaxViolationsBeforePenalty;
-
-            if (PenaltyFreezeDistance == _oldConfig.PenaltyFreezeDistance)
-                PenaltyFreezeDistance = newConfig.PenaltyFreezeDistance;
-
-            if (PenaltyFreezeDuration == _oldConfig.PenaltyFreezeDuration)
-                PenaltyFreezeDuration = newConfig.PenaltyFreezeDuration;
-
-            if (FreezeSkatersBeforeDrop == _oldConfig.FreezeSkatersBeforeDrop)
-                FreezeSkatersBeforeDrop = newConfig.FreezeSkatersBeforeDrop;
-
-            if (FreezeGoaliesBeforeDrop == _oldConfig.FreezeGoaliesBeforeDrop)
-                FreezeGoaliesBeforeDrop = newConfig.FreezeGoaliesBeforeDrop;
-
-            if (FreezeBeforeDropTime == _oldConfig.FreezeBeforeDropTime)
-                FreezeBeforeDropTime = newConfig.FreezeBeforeDropTime;
-
-            if (WingerMaxForward == _oldConfig.WingerMaxForward)
-                WingerMaxForward = newConfig.WingerMaxForward;
-            if (WingerMaxBackward == _oldConfig.WingerMaxBackward)
-                WingerMaxBackward = newConfig.WingerMaxBackward;
-            if (WingerMaxToward == _oldConfig.WingerMaxToward)
-                WingerMaxToward = newConfig.WingerMaxToward;
-            if (WingerMaxAway == _oldConfig.WingerMaxAway)
-                WingerMaxAway = newConfig.WingerMaxAway;
-
-            if (DefenseMaxForward == _oldConfig.DefenseMaxForward)
-                DefenseMaxForward = newConfig.DefenseMaxForward;
-            if (DefenseMaxBackward == _oldConfig.DefenseMaxBackward)
-                DefenseMaxBackward = newConfig.DefenseMaxBackward;
-            if (DefenseMaxToward == _oldConfig.DefenseMaxToward)
-                DefenseMaxToward = newConfig.DefenseMaxToward;
-            if (DefenseMaxAway == _oldConfig.DefenseMaxAway)
-                DefenseMaxAway = newConfig.DefenseMaxAway;
-
-            if (GoalieMaxForward == _oldConfig.GoalieMaxForward)
-                GoalieMaxForward = newConfig.GoalieMaxForward;
-            if (GoalieMaxBackward == _oldConfig.GoalieMaxBackward)
-                GoalieMaxBackward = newConfig.GoalieMaxBackward;
-            if (GoalieMaxLeft == _oldConfig.GoalieMaxLeft)
-                GoalieMaxLeft = newConfig.GoalieMaxLeft;
-            if (GoalieMaxRight == _oldConfig.GoalieMaxRight)
-                GoalieMaxRight = newConfig.GoalieMaxRight;
-
-            if (ResetPlayersOnFaceoff == _oldConfig.ResetPlayersOnFaceoff)
-                ResetPlayersOnFaceoff = newConfig.ResetPlayersOnFaceoff;
+                prop.SetValue(target, value);
+            }
         }
     }
 }

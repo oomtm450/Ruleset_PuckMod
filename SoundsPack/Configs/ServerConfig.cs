@@ -38,21 +38,6 @@ namespace oomtm450PuckMod_SoundsPack.Configs {
 
         #region Methods/Functions
         /// <summary>
-        /// Method that updates this config with the new default values, if the old default values were used.
-        /// </summary>
-        /// <param name="oldConfig">ISubConfig, config with old values.</param>
-        public void UpdateDefaultValues(ISubConfig oldConfig) {
-            if (!(oldConfig is OldServerConfig))
-                throw new ArgumentException($"oldConfig has to be typeof {nameof(OldServerConfig)}.", nameof(oldConfig));
-
-            OldServerConfig _oldConfig = oldConfig as OldServerConfig;
-            ServerConfig newConfig = new ServerConfig();
-
-            //if (LogInfo == _oldConfig.LogInfo)
-                //LogInfo = newConfig.LogInfo;
-        }
-
-        /// <summary>
         /// Function that serialize the config object.
         /// </summary>
         /// <returns>String, serialized config.</returns>
@@ -89,8 +74,6 @@ namespace oomtm450PuckMod_SoundsPack.Configs {
                     config.ModName = SoundsPack.ModName;
                     Logging.Log($"Server config read.", config, true);
                 }
-
-                config.UpdateDefaultValues(new OldServerConfig());
 
                 try {
                     File.WriteAllText(CONFIG_PATH, config.ToString());
