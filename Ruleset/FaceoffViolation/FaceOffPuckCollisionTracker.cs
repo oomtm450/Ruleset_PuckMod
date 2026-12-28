@@ -94,6 +94,11 @@ namespace oomtm450PuckMod_Ruleset.FaceoffViolation {
                 }
 
                 CheckStickContact(); // Check stick contact BEFORE ice contact
+
+                // A violation called this frame stops the monitoring : the faceoff is not successful, so the ice contact (and its music stop) must not be checked.
+                if (!_isMonitoring)
+                    return;
+
                 CheckPuckIceContact(); // Ice contact checked last
             }
         }
