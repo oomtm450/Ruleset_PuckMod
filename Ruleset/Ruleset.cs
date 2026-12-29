@@ -1106,22 +1106,40 @@ namespace oomtm450PuckMod_Ruleset {
                         if (currentPlayerWasCharged)
                             _playersWasLastChargedTime.AddOrUpdate(currentPlayerSteamId, (lastPlayerHitSteamId, now));
 
+                        // A player that slipped recently cannot be the victim of a hit.
+                        bool lastPlayerSlippedRecently = _playersLastSlipDateTime.TryGetValue(lastPlayerHitSteamId, out DateTime lastPlayerHitSlipTime) && (now - lastPlayerHitSlipTime).TotalMilliseconds <= ServerConfig.Penalty.InterferenceOnSamePlayerMillisecondsThreshold;
+                        bool currentPlayerSlippedRecently = _playersLastSlipDateTime.TryGetValue(currentPlayerSteamId, out DateTime otherPlayerHitSlipTime) && (now - otherPlayerHitSlipTime).TotalMilliseconds <= ServerConfig.Penalty.InterferenceOnSamePlayerMillisecondsThreshold;
+
+                        // The hitter is allowed to hit a little sooner after touching the puck than the player hit.
+                        bool currentPlayerDidntTouchPuckAsHitter = !_playersOnPuckTipIncludedTime.TryGetValue(currentPlayerSteamId, out var lastTouchTimeCurrentPlayerAsHitter) || (now - lastTouchTimeCurrentPlayerAsHitter.LastTouchTime).TotalMilliseconds > ServerConfig.Penalty.InterferenceMillisecondsThreshold - 600;
+                        bool lastPlayerDidntTouchPuckAsHitter = !_playersOnPuckTipIncludedTime.TryGetValue(lastPlayerHitSteamId, out var lastTouchTimeLastPlayerAsHitter) || (now - lastTouchTimeLastPlayerAsHitter.LastTouchTime).TotalMilliseconds > ServerConfig.Penalty.InterferenceMillisecondsThreshold - 600;
+
                         if (lastPlayerHit.PlayerBody.HasFallen || lastPlayerHit.PlayerBody.HasSlipped || lastPlayerHit.PlayerBody.IsSlipping || lastPlayerHit.PlayerBody.IsSideways || lastPlayerHit.PlayerBody.HasSlipped) {
-                            if (!_playersLastSlipDateTime.TryGetValue(lastPlayerHitSteamId, out DateTime lastPlayerHitSlipTime) || (now - lastPlayerHitSlipTime).TotalMilliseconds > ServerConfig.Penalty.InterferenceOnSamePlayerMillisecondsThreshold)
+                            if (!lastPlayerSlippedRecently)
                                 hasLastPlayerBeenHit = true;
                         }
                         else if (hasOtherPlayerDived)
                             _playersWasLastDivedIntoTime.AddOrUpdate(lastPlayerHitSteamId, (currentPlayerSteamId, now));
+                        else if (hasCurrentPlayerJumped && !hasLastPlayerJumped && !isLastPlayerDiving && !lastPlayerWasCharged && !lastPlayerSlippedRecently && lastPlayerDidntTouchPuck && currentPlayerDidntTouchPuckAsHitter) {
+                            // Register that a player standing on the ice was jumped into, so that a fall that comes right after this contact is a late interference.
+                            // The late check then makes sure that no other player touched him around that contact.
+                            _playersWasLastJumpedIntoWithoutPuckTime.AddOrUpdate(lastPlayerHitSteamId, (currentPlayerSteamId, now));
+                        }
 
                         if (hasLastPlayerBeenHit && isLastPlayerDiving)
                             hasLastPlayerBeenHit = false;
 
                         if (playerBody.HasFallen || playerBody.HasSlipped || playerBody.IsSlipping || playerBody.IsSideways || playerBody.HasSlipped) {
-                            if (!_playersLastSlipDateTime.TryGetValue(currentPlayerSteamId, out DateTime otherPlayerHitSlipTime) || (now - otherPlayerHitSlipTime).TotalMilliseconds > ServerConfig.Penalty.InterferenceOnSamePlayerMillisecondsThreshold)
+                            if (!currentPlayerSlippedRecently)
                                 hasOtherPlayerBeenHit = true;
                         }
                         else if (hasLastPlayerDived)
                             _playersWasLastDivedIntoTime.AddOrUpdate(currentPlayerSteamId, (lastPlayerHitSteamId, now));
+                        else if (hasLastPlayerJumped && !hasCurrentPlayerJumped && !isCurrentPlayerDiving && !currentPlayerWasCharged && !currentPlayerSlippedRecently && currentPlayerDidntTouchPuck && lastPlayerDidntTouchPuckAsHitter) {
+                            // Register that a player standing on the ice was jumped into, so that a fall that comes right after this contact is a late interference.
+                            // The late check then makes sure that no other player touched him around that contact.
+                            _playersWasLastJumpedIntoWithoutPuckTime.AddOrUpdate(currentPlayerSteamId, (lastPlayerHitSteamId, now));
+                        }
 
                         if (hasOtherPlayerBeenHit && isCurrentPlayerDiving)
                             hasOtherPlayerBeenHit = false;
@@ -2442,7 +2460,7 @@ namespace oomtm450PuckMod_Ruleset {
                                 if (Codebase.PlayerFunc.IsPlayerPlaying(penalizedPlayer)) {
                                     if (Codebase.PlayerFunc.IsGoalie(player))
                                         PenaltyModule.GivePenalty(PenaltyType.GoalieInterference, penalizedPlayer, playerSteamId);
-                                    else
+                                    else if (!PlayerCollidedWithAnotherPlayer(playerSteamId, playerWasLastJumpedIntoWithoutPuck.ByPlayerSteamId, playerWasLastJumpedIntoWithoutPuck.DateTime - TimeSpan.FromMilliseconds(ServerConfig.Penalty.LateInterferenceTimeThreshold), now)) // The fall has to come from this hit, not from a contact with someone else.
                                         PenaltyModule.GivePenalty(PenaltyType.Interference, penalizedPlayer, playerSteamId);
                                 }
                             }
@@ -6410,6 +6428,20 @@ namespace oomtm450PuckMod_Ruleset {
             return new List<PlayerCollision>(_playerCollisions).Any(x =>
                 (x.Player1SteamId == steamId || x.Player2SteamId == steamId) &&
                 (now - x.DateTime).TotalMilliseconds < milliseconds);
+        }
+
+        /// <summary>
+        /// Function that checks if a player collided with any player other than the given one during a period of time.
+        /// </summary>
+        /// <param name="steamId">String, steam Id of the player.</param>
+        /// <param name="exceptSteamId">String, steam Id of the player whose collisions are ignored.</param>
+        /// <param name="from">DateTime, start of the period.</param>
+        /// <param name="to">DateTime, end of the period.</param>
+        /// <returns>Bool, true if the player collided with another player during the period.</returns>
+        internal static bool PlayerCollidedWithAnotherPlayer(string steamId, string exceptSteamId, DateTime from, DateTime to) {
+            return new List<PlayerCollision>(_playerCollisions).Any(x =>
+                x.DateTime >= from && x.DateTime <= to &&
+                ((x.Player1SteamId == steamId && x.Player2SteamId != exceptSteamId) || (x.Player2SteamId == steamId && x.Player1SteamId != exceptSteamId)));
         }
 
         internal static string GetPuckCarrierSteamId(bool checkForChallenge = true) {
