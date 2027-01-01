@@ -1,0 +1,145 @@
+{
+  "versions": [
+    {
+      "version": "1.2.0",
+      "date": "2026-12-16",
+      "added": [
+        "The ref UI is now part of Ruleset: nothing else to install",
+        "Slashing, high stick and hooking in the penalty menu",
+        "Escape closes the open menu or leaves the text box before opening the pause menu",
+        "/refui true-false enables or disables the ref UI",
+        "/refuikey changes the key that opens the ref UI (F7 by default)",
+        "Theme and layout are saved in oomtm450_ruleset_refui.json, in the config folder (the RefModeUI settings are copied on first load)"
+      ],
+      "removed": [
+        "The separate RefModeUI mod: unsubscribe from it"
+      ]
+    },
+    {
+      "version": "1.1.4",
+      "date": "2026-11-28",
+      "added": [
+        "Theme and layout are saved in RefModeUI_Settings.json, in the Puck folder next to Puck.exe"
+      ],
+      "removed": [
+        "RefModeUI's values in the Windows registry: they are moved into the settings file on first load"
+      ]
+    },
+    {
+      "version": "1.1.3",
+      "date": "2026-11-28",
+      "added": [
+        "Your layout is saved: panel positions, shown and minimized panels come back when you join",
+        "Reset layout button in Options",
+        "Remove all penalties is in the player menu (confirm in its submenu)",
+        "Light theme checkbox in Options"
+      ],
+      "removed": [
+        "Referee Calls panel: removing penalties is done from the player menu",
+        "Revert Last Faceoff and Revert to 2nd Last Faceoff buttons: the stepper starts at 1 (last faceoff)",
+        "Moon button on Linesman Calls: the theme is now in Options"
+      ],
+      "fixed": [
+        "Clicking empty space didn't close the player menu or team popups",
+        "Team popups opened off-screen below panels near the bottom of the screen; they now open above"
+      ]
+    },
+    {
+      "version": "1.1.2",
+      "date": "2026-11-26",
+      "fixed": [
+        "All chat and Team chat didn't open while the ref UI had the mouse",
+        "The mouse disappeared in Team select (Escape > Select team) with the ref UI open",
+        "The ref UI flashed back between the Escape menu and Team select",
+        "Typing in chat could trigger ref UI hotkeys (Alt / AltGr)"
+      ]
+    },
+    {
+      "version": "1.1.1",
+      "date": "2026-11-26",
+      "fixed": [
+        "The mouse cursor didn't come back after closing the Escape menu or scoreboard",
+        "Long names spilled out of the player menu"
+      ]
+    },
+    {
+      "version": "1.1.0",
+      "date": "2026-11-25",
+      "added": [
+        "Penalties: click a player, then Give penalty > type > victim",
+        "Goalie interference goes on the other team's goaltender automatically",
+        "Remove one penalty per team, or all penalties with a confirm click",
+        "Stoppage: revert any number of faceoffs with the - / + stepper",
+        "Options: show or hide any panel, vote out a referee or step down, apply a ref mode",
+        "Panels: drag by the whole header, minimize to a taskbar at the bottom",
+        "Hotkey hint at the top of the screen shows whether the UI or the game has the mouse",
+        "The ref UI steps aside while the Escape menu, scoreboard or another game menu is open, then comes back",
+        "Help rewritten, and this Versions list",
+        "More compact layout, and the light theme now covers every control"
+      ],
+      "removed": [
+        "Penalty type grid and Give Penalty button (replaced by the player menu)",
+        "Right-click to pick the victim in the team lists (picked in the player menu)",
+        "Ref mode dropdown (replaced by mode buttons)",
+        "Show ... Panel checkboxes (replaced by the panel buttons in Options)",
+        "Faceoffs-back number box (replaced by the - / + stepper)"
+      ],
+      "fixed": [
+        "The Escape menu couldn't be opened while the ref UI had the mouse",
+        "The ref UI fought the Escape menu and scoreboard for the mouse cursor",
+        "Default layout: panels covered the game clock and each other",
+        "Hiding a minimized panel left its taskbar button behind, and restoring it didn't update Options",
+        "Settings and minimize buttons overlapped on Linesman Calls",
+        "Ref mode dropdown showed no value",
+        "Text boxes were hard to read",
+        "Versions list was empty",
+        "Team color stripe didn't reach the panel corners",
+        "A game event listener was added again on every match load"
+      ]
+    },
+    {
+      "version": "1.0.1",
+      "date": "2026-08-22",
+      "added": [
+        "Stoppage and Options panel updates",
+        "Next faceoff spot panel (work in progress)"
+      ]
+    },
+    {
+      "version": "1.0.0",
+      "date": "2026-08-15",
+      "added": [
+        "New features for the Ruleset pre-release",
+        "Help panel",
+        "Stoppage of play panel"
+      ]
+    },
+    {
+      "version": "0.3.0",
+      "date": "2026-07-24",
+      "added": [
+        "Options toggles",
+        "Player lists refresh when the roster changes"
+      ],
+      "fixed": [
+        "General UI fixes for a better experience"
+      ]
+    },
+    {
+      "version": "0.2.0",
+      "date": "2026-07-23",
+      "added": [
+        "Options panel",
+        "Scoreboard changes"
+      ]
+    },
+    {
+      "version": "0.1.0",
+      "date": "2026-07-22",
+      "added": [
+        "First release: referee overlay with player lists, penalties and linesman calls",
+        "UI Toolkit project for the interface"
+      ]
+    }
+  ]
+}
