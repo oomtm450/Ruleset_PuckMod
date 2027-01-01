@@ -50,6 +50,7 @@ namespace oomtm450PuckMod_Sounds {
             "name",
             "type",
             "cancelcurrent",
+            "volume",
         });
         #endregion
 
